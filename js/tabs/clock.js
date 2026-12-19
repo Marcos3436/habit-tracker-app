@@ -148,6 +148,96 @@ export function formatGoalDisplay(goalMin) {
 }
 
 /**
+ * Converte minutos em horas decimais no padrão pt-BR (ex.: 90 → "1,5" horas).
+ * Usado no indicador "Ontem" do Andamento diário.
+ * @param {number} minutes
+ * @returns {{value: string, unit: string}}
+ */
+export function formatHoursDisplay(minutes) {
+  const m = Math.max(0, Math.round(+minutes || 0));
+  const h = Math.round((m / 60) * 100) / 100;
+  return {
+    value: h.toLocaleString('pt-BR', { maximumFractionDigits: 2 }),
+    unit: h === 1 ? 'hora' : 'horas',
+  };
+}
+
+/* ----- Persistência do andamento (sessão + temporizadores) entre aberturas do app ----- */
+
+export const RUNTIME_KEY = 'habit-tracker.runtime.v1';
+
+/**
+ * Empacota o andamento atual (sessão de concentração e temporizadores com progresso)
+ * em um objeto serializável. Função pura. Retorna null quando não há nada a guardar.
+ * @param {null|{plan: object, stepIdx: number, paused: boolean, creditedMinInStep?: number}} session
+ * @param {number} sessionElapsedSec Segundos já decorridos na etapa atual
+ * @param {Array<{id: string, elapsedSec: number}>} timerEntries
+ * @param {number} [now]
+ */
+export function packRuntime(session, sessionElapsedSec, timerEntries, now = Date.now()) {
+  const timers = (Array.isArray(timerEntries) ? timerEntries : [])
+    .filter((t) => t && t.id && +t.elapsedSec > 0)
+    .map((t) => ({ id: String(t.id), elapsedSec: Math.round(+t.elapsedSec * 10) / 10 }));
+  if (!session && !timers.length) return null;
+  return {
+    v: 1,
+    savedAt: now,
+    session: session
+      ? {
+          plan: session.plan,
+          stepIdx: session.stepIdx,
+          elapsedSec: Math.max(0, +sessionElapsedSec || 0),
+          creditedMinInStep: session.creditedMinInStep || 0,
+          wasRunning: !session.paused,
+        }
+      : null,
+    timers,
+  };
+}
+
+/**
+ * Valida e normaliza o andamento salvo (função pura). Nunca lança exceção.
+ * @param {any} raw Objeto lido do armazenamento
+ * @param {Record<string, number>} [timerDurations] Mapa id → duração (s) dos temporizadores existentes
+ * @returns {{session: null|{plan: object, stepIdx: number, elapsedSec: number, creditedMinInStep: number, wasRunning: boolean}, timers: Array<{id: string, elapsedSec: number}>, savedAt: number}}
+ */
+export function unpackRuntime(raw, timerDurations = {}) {
+  const out = { session: null, timers: [], savedAt: 0 };
+  if (!raw || typeof raw !== 'object') return out;
+  out.savedAt = +raw.savedAt || 0;
+
+  const s = raw.session;
+  if (s && s.plan && Array.isArray(s.plan.steps) && s.plan.steps.length) {
+    const steps = s.plan.steps;
+    const valid = steps.every(
+      (st) => st && (st.type === 'focus' || st.type === 'break') && +st.minutes > 0
+    );
+    const idx = Math.floor(+s.stepIdx);
+    if (valid && idx >= 0 && idx < steps.length) {
+      const step = steps[idx];
+      const total = step.minutes * 60;
+      out.session = {
+        plan: s.plan,
+        stepIdx: idx,
+        elapsedSec: Math.max(0, Math.min(total, +s.elapsedSec || 0)),
+        creditedMinInStep: Math.max(0, Math.min(step.minutes, Math.floor(+s.creditedMinInStep || 0))),
+        wasRunning: !!s.wasRunning,
+      };
+    }
+  }
+
+  if (Array.isArray(raw.timers)) {
+    for (const t of raw.timers) {
+      if (!t || !t.id) continue;
+      const dur = +timerDurations[t.id];
+      const el = +t.elapsedSec;
+      if (dur > 0 && el > 0 && el < dur) out.timers.push({ id: String(t.id), elapsedSec: el });
+    }
+  }
+  return out;
+}
+
+/**
  * Formata segundos em 'MM:SS' ou 'HH:MM:SS'.
  * @param {number} totalSeconds
  * @returns {string}
@@ -509,6 +599,7 @@ export async function sendWindowsNotification(title, body, durationMs = NOTIFY_D
 
 let activeSession = null;
 let tickInterval = null;
+let congratsPending = false;
 let editingTimerId = null;
 let expandedTimerId = null;
 
@@ -601,6 +692,10 @@ export function advanceSessionStep() {
   activeSession.creditedMinInStep = 0;
   activeSession.lastResumeAt = Date.now();
   activeSession.paused = false;
+  // IMPORTANTE: se a sessão estava pausada, o laço de atualização (setInterval) tinha sido
+  // desligado. Ao despausar aqui é preciso religar o laço, senão o relógio "congela" na tela.
+  ensureTickLoop();
+  persistRuntime(true);
   drawClock();
 }
 
@@ -660,6 +755,7 @@ export function completeTimer(timerId) {
     lastResumeAt: 0,
     finished: true,
   });
+  persistRuntime(true);
 
   playAlarmSound();
   const note = buildTimerNotification(timer.name, timer.durationSec);
@@ -696,12 +792,14 @@ export function toggleTimer(timerId) {
   }
 
   ensureTickLoop();
+  persistRuntime(true);
   drawClock();
 }
 
 export function resetTimer(timerId) {
   timerRuntime.delete(timerId);
   ensureTickLoop();
+  persistRuntime(true);
   drawClock();
 }
 
@@ -747,6 +845,9 @@ function onTimerTick() {
     }
   }
 
+  // Guarda o andamento (no máximo 1x por segundo) para sobreviver a fechamentos inesperados.
+  persistRuntime();
+  updateFloatingTimer();
   ensureTickLoop();
 }
 
@@ -768,6 +869,7 @@ export function startFocusSession() {
     lastResumeAt: Date.now(),
   };
   ensureTickLoop();
+  persistRuntime(true);
   drawClock();
 }
 
@@ -775,6 +877,7 @@ export function togglePauseSession() {
   if (!activeSession) return;
   if (activeSession.paused) {
     activeSession.paused = false;
+    activeSession.restored = false;
     activeSession.lastResumeAt = Date.now();
   } else {
     activeSession.accumulatedSec = getPhaseElapsedSec();
@@ -782,6 +885,7 @@ export function togglePauseSession() {
     creditElapsedFocusMinutes(false);
   }
   ensureTickLoop();
+  persistRuntime(true);
   drawClock();
 }
 
@@ -791,7 +895,82 @@ export function stopFocusSession(flushPartial = true) {
   }
   activeSession = null;
   ensureTickLoop();
+  persistRuntime(true);
   drawClock();
+}
+
+/* --- Persistência do andamento (sobrevive a fechar o app / reiniciar o PC) --- */
+
+let lastRuntimeSave = 0;
+
+/**
+ * Salva a sessão e os temporizadores com progresso no armazenamento local.
+ * @param {boolean} [force=false] Ignora o limite de 1 gravação por segundo.
+ */
+export function persistRuntime(force = false) {
+  const now = Date.now();
+  if (!force && now - lastRuntimeSave < 1000) return;
+  lastRuntimeSave = now;
+  try {
+    const entries = [];
+    for (const [id, rt] of timerRuntime) {
+      if (!rt || rt.finished) continue;
+      const el = getTimerElapsedSec(id);
+      if (el > 0) entries.push({ id, elapsedSec: el });
+    }
+    const snap = packRuntime(activeSession, activeSession ? getPhaseElapsedSec() : 0, entries, now);
+    if (snap) localStorage.setItem(RUNTIME_KEY, JSON.stringify(snap));
+    else localStorage.removeItem(RUNTIME_KEY);
+  } catch (_) {}
+}
+
+/**
+ * Restaura o andamento salvo. Sessão e temporizadores voltam PAUSADOS, com o tempo exato da
+ * última gravação: o tempo em que o app ficou fechado (ou o PC desligado) não conta como foco.
+ */
+function restoreRuntime() {
+  let raw = null;
+  try {
+    raw = JSON.parse(localStorage.getItem(RUNTIME_KEY));
+  } catch (_) {}
+  const durations = {};
+  ensureTimersArray().forEach((t) => {
+    durations[t.id] = t.durationSec;
+  });
+  const r = unpackRuntime(raw, durations);
+
+  const restored = [];
+  if (r.session) {
+    activeSession = {
+      plan: r.session.plan,
+      stepIdx: r.session.stepIdx,
+      paused: true,
+      accumulatedSec: r.session.elapsedSec,
+      creditedMinInStep: r.session.creditedMinInStep,
+      lastResumeAt: Date.now(),
+      restored: true,
+    };
+    restored.push('sessão de concentração');
+  }
+  r.timers.forEach((t) => {
+    timerRuntime.set(t.id, {
+      running: false,
+      accumulatedSec: t.elapsedSec,
+      lastResumeAt: 0,
+      finished: false,
+    });
+  });
+  if (r.timers.length) restored.push(r.timers.length === 1 ? 'temporizador' : 'temporizadores');
+
+  if (restored.length) {
+    persistRuntime(true);
+    showInAppNotification(
+      '⏱️ Andamento restaurado',
+      `Seu(s) ${restored.join(' e ')} foi(ram) recuperado(s) em pausa, de onde parou. Toque em Continuar para retomar.`
+    );
+  }
+  ensureTickLoop();
+  updateFloatingTimer();
 }
 
 export function switchClockSubtab(subtab) {
@@ -823,6 +1002,7 @@ function updateActiveTimerDOM(remainingSec, totalSec) {
 function updateDailyProgressDOM() {
   const st = calcDailyFocusStats(state.focus.history, state.focus.dailyGoalMin);
   const gDisp = formatGoalDisplay(st.goalMin);
+  const yHours = formatHoursDisplay(st.yesterdayMin);
 
   const yVal = $('clk-yest-val');
   const yUnit = $('clk-yest-unit');
@@ -834,8 +1014,8 @@ function updateDailyProgressDOM() {
   const comp = $('clk-completed-txt');
   const congrats = $('clk-congrats-box');
 
-  if (yVal) yVal.textContent = String(st.yesterdayMin);
-  if (yUnit) yUnit.textContent = st.yesterdayMin === 1 ? 'minuto' : 'minutos';
+  if (yVal) yVal.textContent = yHours.value;
+  if (yUnit) yUnit.textContent = yHours.unit;
   if (gVal) gVal.textContent = gDisp.value;
   if (gUnit) gUnit.textContent = gDisp.unit;
   if (gArc) {
@@ -848,7 +1028,14 @@ function updateDailyProgressDOM() {
     comp.textContent = `Concluído: ${st.todayMin} ${st.todayMin === 1 ? 'minuto' : 'minutos'}`;
   }
   if (congrats) {
+    // O aviso só "pipoca" (animação) no instante em que a meta é batida — nunca em redesenhos comuns.
+    const wasVisible = congrats.style.display !== 'none';
     congrats.style.display = st.goalReached ? '' : 'none';
+    if (st.goalReached && !wasVisible) {
+      congrats.classList.remove('pop');
+      void congrats.offsetWidth;
+      congrats.classList.add('pop');
+    }
   }
 }
 
@@ -897,16 +1084,40 @@ function renderClockSidebar() {
   `;
 }
 
+function breaksInfoHtml(f) {
+  const breaks = calcFocusIntervals(f.sessionMin, f.skipBreaks, f.blockMin);
+  return breaks === 0
+    ? 'Você não terá intervalos'
+    : `Você terá <b>${breaks}</b> ${breaks === 1 ? 'intervalo' : 'intervalos'}`;
+}
+
+/**
+ * Atualiza SOMENTE o seletor de tempo (valor, texto de intervalos e botões), sem recriar a tela.
+ * Recriar a tela inteira a cada clique era o que fazia o aviso de meta "piscar".
+ */
+function refreshSetupDOM() {
+  const f = state.focus;
+  const val = $('clk-session-val');
+  const txt = $('clk-breaks-txt');
+  const inc = $('clk-inc');
+  const dec = $('clk-dec');
+  if (val) val.textContent = String(f.sessionMin);
+  if (txt) txt.innerHTML = breaksInfoHtml(f);
+  if (inc) inc.disabled = f.sessionMin >= MAX_SESSION_MIN;
+  if (dec) dec.disabled = f.sessionMin <= MIN_SESSION_MIN;
+}
+
+const EYE_ICON =
+  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+const EYE_OFF_ICON =
+  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-6.4 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A10.9 10.9 0 0 1 12 5c6.4 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"></path><path d="M14.12 14.12A3 3 0 1 1 9.88 9.88"></path><line x1="2" y1="2" x2="22" y2="22"></line></svg>';
+
 function renderLeftCardContent() {
   const f = state.focus;
   const alarmLabel = alarmLabelOf(f);
 
   if (!activeSession) {
-    const breaks = calcFocusIntervals(f.sessionMin, f.skipBreaks, f.blockMin);
-    const breaksText =
-      breaks === 0
-        ? 'Você não terá intervalos'
-        : `Você terá <b>${breaks}</b> ${breaks === 1 ? 'intervalo' : 'intervalos'}`;
+    const breaksText = breaksInfoHtml(f);
 
     return `
       <div class="clock-card-top">
@@ -977,10 +1188,21 @@ function renderLeftCardContent() {
     })
     .join('');
 
+  const hideTime = !!state.focus.hideTime;
+  const centerHtml = hideTime
+    ? `<div class="timer-hidden-anim ${isBreak ? 'is-break' : ''}" id="clk-hidden-anim" role="img" aria-label="Tempo oculto">
+          <span class="tha-ring r1"></span>
+          <span class="tha-ring r2"></span>
+          <span class="tha-ring r3"></span>
+          <span class="tha-core"></span>
+        </div>`
+    : `<strong class="timer-digits" id="clk-digits">${formatCountdown(remainingSec)}</strong>`;
+
   return `
     <div class="clock-card-top">
       <span class="clock-card-title">Sessão de concentração</span>
       <div class="clock-card-actions">
+        <button type="button" class="clock-icon-btn" id="clk-hide-time-btn" aria-pressed="${hideTime}" title="${hideTime ? 'Mostrar o tempo' : 'Ocultar o tempo'}">${hideTime ? EYE_OFF_ICON : EYE_ICON}</button>
         <button type="button" class="clock-icon-btn" id="clk-cfg-btn" title="Configurar blocos, pausas e som">⋯</button>
       </div>
     </div>
@@ -1003,8 +1225,8 @@ function renderLeftCardContent() {
           ></circle>
         </svg>
         <div class="timer-center">
-          <strong class="timer-digits" id="clk-digits">${formatCountdown(remainingSec)}</strong>
-          <span class="timer-sub">${activeSession.paused ? 'Pausado' : isBreak ? 'Hora de descansar' : 'Mantenha o foco'}</span>
+          ${centerHtml}
+          <span class="timer-sub">${activeSession.paused ? (activeSession.restored ? 'Pausado (restaurado)' : 'Pausado') : isBreak ? 'Hora de descansar' : 'Mantenha o foco'}</span>
         </div>
       </div>
 
@@ -1028,7 +1250,11 @@ function renderLeftCardContent() {
 function renderFocusView() {
   const st = calcDailyFocusStats(state.focus.history, state.focus.dailyGoalMin);
   const gDisp = formatGoalDisplay(st.goalMin);
+  const yHours = formatHoursDisplay(st.yesterdayMin);
   const goalDashOffset = GOAL_CIRC * (1 - st.progressPct / 100);
+  // A animação de parabéns só toca quando a meta acabou de ser batida (uma única vez).
+  const popClass = congratsPending && st.goalReached ? 'pop' : '';
+  congratsPending = false;
 
   return `
     <div class="clock-wrap">
@@ -1050,8 +1276,8 @@ function renderFocusView() {
           <div class="daily-progress-body">
             <div class="daily-stat">
               <span class="daily-stat-label">Ontem</span>
-              <strong class="daily-stat-val" id="clk-yest-val">${st.yesterdayMin}</strong>
-              <span class="daily-stat-unit" id="clk-yest-unit">${st.yesterdayMin === 1 ? 'minuto' : 'minutos'}</span>
+              <strong class="daily-stat-val" id="clk-yest-val">${yHours.value}</strong>
+              <span class="daily-stat-unit" id="clk-yest-unit">${yHours.unit}</span>
             </div>
 
             <div class="goal-ring-wrap">
@@ -1085,7 +1311,7 @@ function renderFocusView() {
             Concluído: ${st.todayMin} ${st.todayMin === 1 ? 'minuto' : 'minutos'}
           </p>
 
-          <div class="goal-congrats" id="clk-congrats-box" style="${st.goalReached ? '' : 'display:none'}">
+          <div class="goal-congrats ${popClass}" id="clk-congrats-box" style="${st.goalReached ? '' : 'display:none'}">
             🎉 Parabéns! Você bateu sua meta diária de foco hoje!
           </div>
         </div>
@@ -1234,7 +1460,10 @@ function renderTimersView() {
  */
 export function drawClock() {
   const clockEl = $('clock');
-  if (!clockEl) return;
+  if (!clockEl) {
+    updateFloatingTimer();
+    return;
+  }
 
   const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
 
@@ -1248,6 +1477,7 @@ export function drawClock() {
   `;
 
   bindClockViewEvents();
+  updateFloatingTimer();
 }
 
 function adjustSessionMinutes(delta) {
@@ -1258,7 +1488,7 @@ function adjustSessionMinutes(delta) {
   if (next === state.focus.sessionMin) return;
   state.focus.sessionMin = next;
   persistAndSyncFocus();
-  drawClock();
+  refreshSetupDOM();
 }
 
 function openGoalModal() {
@@ -1283,10 +1513,13 @@ function saveGoalModal() {
     $('gerr').textContent = 'O tempo concluído hoje deve estar entre 0 e 1440 minutos.';
     return;
   }
-  state.focus.dailyGoalMin = goal;
-  const k = keyOf(todayN());
+  const kGoal = keyOf(todayN());
   state.focus.history = state.focus.history || {};
+  const wasReached = (state.focus.history[kGoal] || 0) >= (state.focus.dailyGoalMin || 240);
+  state.focus.dailyGoalMin = goal;
+  const k = kGoal;
   state.focus.history[k] = todayVal;
+  congratsPending = !wasReached && todayVal >= goal;
   persistAndSyncFocus();
   $('gdlg').close();
   drawClock();
@@ -1406,6 +1639,7 @@ function saveTimerModal() {
 
   editingTimerId = null;
   ensureTickLoop();
+  persistRuntime(true);
   persistAndSyncFocus();
   dlg.close();
   drawClock();
@@ -1420,6 +1654,7 @@ function deleteTimerFromModal() {
   if (expandedTimerId === editingTimerId) expandedTimerId = null;
   editingTimerId = null;
   ensureTickLoop();
+  persistRuntime(true);
   persistAndSyncFocus();
   $('tdlg').close();
   drawClock();
@@ -1450,7 +1685,7 @@ function bindClockViewEvents() {
     skipChk.onchange = () => {
       state.focus.skipBreaks = skipChk.checked;
       persistAndSyncFocus();
-      drawClock();
+      refreshSetupDOM();
     };
   }
   if (alarmBtn) alarmBtn.onclick = openClockConfigModal;
@@ -1460,6 +1695,14 @@ function bindClockViewEvents() {
   if (stopBtn) stopBtn.onclick = () => stopFocusSession(true);
   if (editGoalBtn) editGoalBtn.onclick = openGoalModal;
   if (cfgBtn) cfgBtn.onclick = openClockConfigModal;
+  const hideTimeBtn = $('clk-hide-time-btn');
+  if (hideTimeBtn) {
+    hideTimeBtn.onclick = () => {
+      state.focus.hideTime = !state.focus.hideTime;
+      saveFocus();
+      drawClock();
+    };
+  }
 
   // Eventos da aba Temporizador
   const timerAlarmBtn = $('clk-timer-alarm-btn');
@@ -1498,10 +1741,130 @@ function bindClockViewEvents() {
   }
 }
 
+/* ==========================================================================
+   5. TIMER FLUTUANTE (visível em qualquer aba enquanto sessão/temporizador estiver ativo)
+   ========================================================================== */
+
+let floatSig = '';
+
+function collectFloatItems() {
+  const clockOpen = state.activeTab === 'clock';
+  const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
+  const items = [];
+
+  // Na própria aba Relógio o tempo já aparece grande na tela; o flutuante evita a duplicação.
+  if (activeSession && !(clockOpen && sub === 'focus')) {
+    const step = activeSession.plan.steps[activeSession.stepIdx];
+    if (step) {
+      const remaining = Math.max(0, step.minutes * 60 - getPhaseElapsedSec());
+      items.push({
+        key: 'session',
+        kind: 'focus',
+        label: step.label,
+        text: state.focus.hideTime ? '••:••' : formatCountdown(remaining),
+        paused: !!activeSession.paused,
+        isBreak: step.type === 'break',
+      });
+    }
+  }
+  if (!(clockOpen && sub === 'timer')) {
+    ensureTimersArray().forEach((t) => {
+      const rt = timerRuntime.get(t.id);
+      if (rt && rt.running) {
+        items.push({
+          key: 't:' + t.id,
+          kind: 'timer',
+          label: t.name,
+          text: formatTimerHMS(getTimerRemainingSec(t)),
+          paused: false,
+          isBreak: false,
+        });
+      }
+    });
+  }
+  return items;
+}
+
+/**
+ * Mostra/atualiza/esconde o timer flutuante (#float-timer). Barato o bastante para rodar a cada tick:
+ * só recria o HTML quando a estrutura muda; do contrário apenas troca o texto dos dígitos.
+ */
+export function updateFloatingTimer() {
+  if (typeof document === 'undefined' || !document.body) return;
+  let el = document.getElementById('float-timer');
+  const items = collectFloatItems();
+
+  if (!items.length) {
+    if (el) el.hidden = true;
+    floatSig = '';
+    return;
+  }
+
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'float-timer';
+    el.className = 'float-timer';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'off');
+    el.onclick = (e) => {
+      const tog = e.target.closest('[data-ft-toggle]');
+      if (tog) {
+        e.stopPropagation();
+        const key = tog.dataset.ftToggle;
+        if (key === 'session') togglePauseSession();
+        else toggleTimer(key.slice(2));
+        return;
+      }
+      const item = e.target.closest('[data-ft-open]');
+      if (item) {
+        state.focus.subtab = item.dataset.ftOpen === 'timer' ? 'timer' : 'focus';
+        saveFocus();
+        const tab = $('tC');
+        if (tab) tab.click();
+      }
+    };
+    document.body.appendChild(el);
+    floatSig = '';
+  }
+  el.hidden = false;
+
+  const sig = items.map((i) => `${i.key}|${i.label}|${i.paused}|${i.isBreak}`).join(';');
+  if (sig !== floatSig) {
+    floatSig = sig;
+    el.innerHTML = items
+      .map(
+        (i) => `
+      <div class="ft-item ${i.kind === 'timer' ? 'is-timer' : i.isBreak ? 'is-break' : 'is-focus'} ${i.paused ? 'is-paused' : ''}" data-ft-open="${i.kind}" title="Abrir o Relógio">
+        <span class="ft-pulse" aria-hidden="true"></span>
+        <div class="ft-info">
+          <small>${esc(i.label)}${i.paused ? ' · pausado' : ''}</small>
+          <strong class="ft-digits" data-ft-digits="${esc(i.key)}">${esc(i.text)}</strong>
+        </div>
+        <button type="button" class="ft-btn" data-ft-toggle="${esc(i.key)}" aria-label="${i.paused ? 'Continuar' : 'Pausar'}" title="${i.paused ? 'Continuar' : 'Pausar'}">${i.paused ? '▶' : '⏸'}</button>
+      </div>`
+      )
+      .join('');
+  }
+
+  el.querySelectorAll('[data-ft-digits]').forEach((node) => {
+    const it = items.find((x) => x.key === node.dataset.ftDigits);
+    if (it && node.textContent !== it.text) node.textContent = it.text;
+  });
+}
+
 /**
  * Inicializa os modais e listeners da Aba Relógio.
  */
 export function initClockTab() {
+  // Restaura sessão/temporizadores que estavam em andamento quando o app foi fechado.
+  restoreRuntime();
+  const saveNow = () => persistRuntime(true);
+  window.addEventListener('beforeunload', saveNow);
+  window.addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveNow();
+  });
+
   const gdlg = $('gdlg');
   if (gdlg) {
     $('gok').onclick = saveGoalModal;

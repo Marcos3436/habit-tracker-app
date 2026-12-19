@@ -9,7 +9,7 @@ import { runHealthCheck } from './core/health.js';
 import { state, subscribeUI } from './core/state.js';
 import { initSupabaseModal, sync } from './core/supabase.js';
 import { drawBank, drawTank, initBankTab } from './tabs/bank.js';
-import { drawClock, initClockTab } from './tabs/clock.js';
+import { drawClock, initClockTab, updateFloatingTimer } from './tabs/clock.js';
 import { drawDash } from './tabs/dashboard.js';
 import { goToday, initHabitsTab, renderHabits } from './tabs/habits.js';
 import { initReportsModal } from './tabs/reports.js';
@@ -39,6 +39,7 @@ export function setView(view) {
   if (view === 'dash') drawDash();
   if (view === 'bank') drawBank();
   if (view === 'clock') drawClock();
+  updateFloatingTimer();
 }
 
 function initApp() {

@@ -16,6 +16,7 @@ import {
   ALARM_REPEAT_CYCLES,
   ALARM_SOUNDS,
   NOTIFY_DURATION_MS,
+  RUNTIME_KEY,
   TCARD_CIRC,
   buildPhaseNotification,
   buildSessionPlan,
@@ -26,10 +27,13 @@ import {
   calcTimerProgress,
   formatCountdown,
   formatGoalDisplay,
+  formatHoursDisplay,
   formatTimerHMS,
   justReachedGoal,
+  packRuntime,
   resolveAlarmId,
   splitTimerDurationHMS,
+  unpackRuntime,
 } from '../tabs/clock.js';
 
 /**
@@ -248,6 +252,35 @@ export function runHealthCheck(options = {}) {
     assert(r1[3].on && r1[3].pl && !r1[3].nr, 'Dia 4 de sequência deve fechar barra (on + pl)');
     const r2 = mx.rows[1].cells;
     assert(r2[1].x === true && r2[2].x === true, 'Dias com falha devem marcar x=true na matriz mensal');
+  });
+
+  // 6e. Relógio: "Ontem" em horas e persistência do andamento (sessão + temporizadores)
+  test('Relógio: "Ontem" em horas e persistência da sessão/temporizadores ao fechar o app', () => {
+    const h90 = formatHoursDisplay(90);
+    assert(h90.value === '1,5' && h90.unit === 'horas', `90 min deve virar "1,5 horas", obtido ${h90.value} ${h90.unit}`);
+    const h60 = formatHoursDisplay(60);
+    assert(h60.value === '1' && h60.unit === 'hora', '60 min deve virar "1 hora"');
+    const h0 = formatHoursDisplay(0);
+    assert(h0.value === '0' && h0.unit === 'horas', '0 min deve virar "0 horas"');
+    assert(formatHoursDisplay(250).value === '4,17', '250 min deve virar "4,17" horas');
+
+    assert(RUNTIME_KEY === 'habit-tracker.runtime.v1', 'Chave de persistência do andamento inesperada');
+    assert(packRuntime(null, 0, [], 1) === null, 'Sem sessão nem temporizadores não deve haver nada a salvar');
+
+    const plan = buildSessionPlan(180, false, 60, 5);
+    const session = { plan, stepIdx: 1, paused: false, creditedMinInStep: 3 };
+    const snap = packRuntime(session, 123.4, [{ id: 't-30m', elapsedSec: 600 }, { id: 'x', elapsedSec: 0 }], 1000);
+    assert(snap.session.elapsedSec === 123.4 && snap.session.wasRunning === true, 'Snapshot deve guardar o tempo decorrido da etapa');
+    assert(snap.timers.length === 1 && snap.timers[0].id === 't-30m', 'Somente temporizadores com progresso são guardados');
+
+    const back = unpackRuntime(JSON.parse(JSON.stringify(snap)), { 't-30m': 1800, 'outro': 60 });
+    assert(back.session && back.session.stepIdx === 1 && back.session.elapsedSec === 123.4, 'Sessão deve voltar com etapa e tempo exatos');
+    assert(back.session.creditedMinInStep === 3, 'Minutos já creditados devem ser preservados (sem crédito duplicado)');
+    assert(back.timers.length === 1 && back.timers[0].elapsedSec === 600, 'Temporizador deve voltar com o progresso salvo');
+
+    const bad = unpackRuntime({ session: { plan: { steps: [{ type: 'x', minutes: 5 }] }, stepIdx: 0 }, timers: [{ id: 'zzz', elapsedSec: 5 }] }, {});
+    assert(bad.session === null && bad.timers.length === 0, 'Dados inválidos devem ser ignorados sem lançar erro');
+    assert(unpackRuntime('lixo').session === null, 'Entrada inválida não deve quebrar');
   });
 
   // 7. Integridade do Estado, DOM e Estabilidade dos Modais (quando no navegador)
