@@ -42,8 +42,8 @@
 }
 
 .clock-subnav-item.active {
-  background: #0067c0;
-  border-color: #0067c0;
+  background: var(--brand);
+  border-color: var(--brand);
   color: #fff;
 }
 
@@ -175,8 +175,8 @@
 }
 
 .hub-btn.primary {
-  background: #0067c0;
-  border-color: #0067c0;
+  background: var(--brand);
+  border-color: var(--brand);
   color: #fff;
 }
 
@@ -189,7 +189,7 @@
   margin-left: 6px;
   padding: 2px 8px;
   border-radius: 99px;
-  background: rgba(47, 200, 107, 0.16);
+  background: var(--green-soft);
   color: var(--green);
   font: 700 11px/1.4 var(--font-sans);
   vertical-align: middle;
@@ -240,7 +240,7 @@
 
 .hub-wrap input:focus,
 .hub-wrap textarea:focus {
-  outline: 2px solid rgba(0, 103, 192, 0.45);
+  outline: 2px solid var(--brand-border);
   outline-offset: 0;
 }
 
@@ -264,9 +264,13 @@
 .hub-progress i {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, var(--green), #16c68c);
+  background: linear-gradient(90deg, var(--brand), var(--green));
   border-radius: 99px;
   transition: width 0.3s ease;
+}
+
+:root[data-theme="dark"] .hub-progress i {
+  background: linear-gradient(90deg, var(--green), var(--mint));
 }
 
 .hub-progress.wide {
@@ -309,7 +313,7 @@
 }
 
 .hub-mod.is-on {
-  border-color: rgba(47, 200, 107, 0.55);
+  border-color: var(--green-border);
 }
 
 .hub-mod-icon {
@@ -318,8 +322,12 @@
   border-radius: 11px;
   display: grid;
   place-items: center;
-  background: rgba(0, 103, 192, 0.12);
-  color: #0067c0;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+:root[data-theme="dark"] .hub-mod-icon {
+  color: var(--mint);
 }
 
 .hub-mod-icon svg {
@@ -375,7 +383,7 @@
 }
 
 .fin-card.is-done {
-  border-color: rgba(47, 200, 107, 0.6);
+  border-color: var(--green-border);
 }
 
 .fin-move {
@@ -449,8 +457,8 @@
 }
 
 .note-li.active {
-  background: rgba(0, 103, 192, 0.1);
-  border-color: rgba(0, 103, 192, 0.35);
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
 }
 
 .note-li b {
@@ -596,8 +604,8 @@
 }
 
 .todo-tab.active {
-  background: #0067c0;
-  border-color: #0067c0;
+  background: var(--brand);
+  border-color: var(--brand);
   color: #fff;
 }
 
@@ -622,13 +630,17 @@
 }
 
 .todo-due.today {
-  color: #0067c0;
-  border-color: rgba(0, 103, 192, 0.4);
+  color: var(--brand);
+  border-color: var(--brand-border);
+}
+
+:root[data-theme="dark"] .todo-due.today {
+  color: var(--mint);
 }
 
 .todo-due.late {
   color: var(--red);
-  border-color: rgba(229, 72, 77, 0.45);
+  border-color: var(--red-soft);
 }
 
 @media (max-width: 860px) {

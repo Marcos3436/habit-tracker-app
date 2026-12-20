@@ -7,7 +7,7 @@
   display: flex;
   align-items: center;
   gap: 20px;
-  padding: 22px 36px;
+  padding: 12px 32px;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
@@ -15,25 +15,37 @@
 .logo {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font: 700 34px/1 var(--font-display);
-  letter-spacing: -0.4px;
-}
-
-.logo b {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  background: url('../assets/icon-v2.png') center/contain no-repeat;
-  display: inline-block;
+  position: relative;
   flex-shrink: 0;
+  user-select: none;
 }
 
-.logo span {
-  background: linear-gradient(90deg, var(--green), var(--ring));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.logo-img {
+  height: 64px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.logo-img.logo-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-img.logo-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .logo-img.logo-dark {
+    display: block;
+  }
+}
+
+:root[data-theme="dark"] .logo-img.logo-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .logo-img.logo-dark {
+  display: block;
 }
 
 /* --- Abas de Navegação --- */
@@ -56,8 +68,22 @@
 
 .tab.on {
   background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
+  color: var(--brand);
+  box-shadow: 0 2px 6px rgba(10, 78, 60, 0.14);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tab.on {
+    background: #163028;
+    color: var(--mint);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.36), inset 0 0 0 1px var(--brand-border);
+  }
+}
+
+:root[data-theme="dark"] .tab.on {
+  background: #163028;
+  color: var(--mint);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.36), inset 0 0 0 1px var(--brand-border);
 }
 
 .dashmode .hv {
@@ -94,12 +120,18 @@
 }
 
 .add {
-  background: var(--green);
+  background: var(--brand);
   color: #fff;
   font-weight: 700;
   padding: 13px 24px;
   font-size: 16.5px;
   border-radius: 14px;
+  box-shadow: 0 2px 10px var(--brand-shadow);
+  transition: filter 0.15s;
+}
+
+.add:hover {
+  filter: brightness(1.1);
 }
 
 .sel {
@@ -526,8 +558,8 @@ dialog p {
 }
 
 :root[data-theme="dark"] .app-toast {
-  background: #1c2026;
-  border-color: #323842;
+  background: var(--panel);
+  border-color: var(--line);
   box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55);
 }
 
@@ -573,7 +605,7 @@ dialog p {
   bottom: 0;
   height: 4px;
   width: 100%;
-  background: linear-gradient(90deg, var(--green), #0067c0);
+  background: linear-gradient(90deg, var(--green), var(--brand));
   transform-origin: left center;
   animation: toastBar 5s linear forwards;
 }
@@ -632,13 +664,8 @@ dialog p {
     gap: 10px;
   }
 
-  .logo {
-    font-size: 20px;
-  }
-
-  .logo b {
-    width: 20px;
-    height: 20px;
+  .logo-img {
+    height: 48px;
   }
 
   .tab {

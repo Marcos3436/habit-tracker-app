@@ -116,11 +116,11 @@ body.dragging {
 }
 
 .dh.today {
-  color: var(--ring);
+  color: var(--brand);
 }
 
 .dh.today em {
-  background: var(--ring);
+  background: var(--brand);
   color: #fff;
 }
 
@@ -305,7 +305,7 @@ body.dragging {
 }
 
 .dot.x {
-  background: rgba(229, 72, 77, 0.18);
+  background: var(--red-soft);
   color: var(--red);
   font-weight: 700;
 }

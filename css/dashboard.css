@@ -232,12 +232,12 @@
 }
 
 .dash-badge.good {
-  background: rgba(47, 200, 107, 0.16);
+  background: var(--green-soft);
   color: var(--green);
 }
 
 .dash-badge.bad {
-  background: rgba(255, 92, 92, 0.16);
+  background: var(--red-soft);
   color: var(--red);
 }
 
