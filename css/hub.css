@@ -1,0 +1,646 @@
+/* ==========================================================================
+   HUB.CSS — Aba "Rabitures": barra lateral de módulos, catálogo e módulos extras
+   (reaproveita .clock-shell / .clock-sidebar / .clock-nav-item de clock.css)
+   ========================================================================== */
+
+.hub-sidebar-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 10px 8px;
+}
+
+/* Sub-navegação interna do módulo Relógio (Sessões / Temporizador) */
+.clock-subnav {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 14px 24px 0;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.clock-subnav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font: 600 13px/1.2 var(--font-sans);
+  color: var(--mute);
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.clock-subnav-item svg {
+  width: 16px;
+  height: 16px;
+}
+
+.clock-subnav-item:hover {
+  color: var(--text);
+}
+
+.clock-subnav-item.active {
+  background: #0067c0;
+  border-color: #0067c0;
+  color: #fff;
+}
+
+.clock-subnav-item .clock-nav-badge {
+  background: rgba(255, 255, 255, 0.28);
+  margin-left: 2px;
+}
+
+/* --- Estrutura comum dos módulos --- */
+.hub-wrap {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 26px 24px 80px;
+}
+
+.hub-head h2 {
+  font: 700 24px/1.2 var(--font-display);
+  margin: 0 0 4px;
+}
+
+.hub-head p {
+  margin: 0 0 18px;
+  color: var(--mute);
+}
+
+.hub-muted {
+  color: var(--mute);
+  font-size: 13px;
+  margin: 4px 0;
+}
+
+.hub-muted.pad {
+  padding: 10px 12px;
+}
+
+.hub-good {
+  color: var(--green);
+}
+
+.hub-bad {
+  color: var(--red);
+}
+
+.hub-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 44px 20px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  color: var(--mute);
+}
+
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.hub-card {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 18px 18px;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.045);
+}
+
+:root[data-theme="dark"] .hub-card {
+  background: var(--panel);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.24);
+}
+
+.hub-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.hub-card-head h3 {
+  margin: 0;
+  font: 700 16px/1.3 var(--font-display);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-card-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.hub-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  font-size: 15px;
+}
+
+.hub-icon-btn:hover {
+  background: var(--line);
+  color: var(--text);
+}
+
+.hub-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hub-btn {
+  padding: 8px 14px;
+  border-radius: 9px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.hub-btn:hover {
+  filter: brightness(0.95);
+}
+
+.hub-btn.primary {
+  background: #0067c0;
+  border-color: #0067c0;
+  color: #fff;
+}
+
+.hub-btn.soft-danger {
+  color: var(--red);
+}
+
+.hub-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(47, 200, 107, 0.16);
+  color: var(--green);
+  font: 700 11px/1.4 var(--font-sans);
+  vertical-align: middle;
+}
+
+/* --- Formulários inline --- */
+.hub-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.hub-form.col {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.hub-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--mute);
+}
+
+.hub-form label.hub-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-wrap input[type="text"],
+.hub-wrap input[type="number"],
+.hub-wrap input[type="date"],
+.hub-wrap input[type="time"],
+.hub-wrap input[type="search"],
+.hub-wrap textarea {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  min-width: 0;
+}
+
+.hub-wrap input:focus,
+.hub-wrap textarea:focus {
+  outline: 2px solid rgba(0, 103, 192, 0.45);
+  outline-offset: 0;
+}
+
+.hub-form > input[type="text"] {
+  flex: 1 1 220px;
+}
+
+.hub-form > input[type="number"] {
+  width: 130px;
+}
+
+/* --- Barras de progresso e resumo --- */
+.hub-progress {
+  height: 9px;
+  background: var(--line);
+  border-radius: 99px;
+  overflow: hidden;
+  margin: 10px 0 8px;
+}
+
+.hub-progress i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--green), #16c68c);
+  border-radius: 99px;
+  transition: width 0.3s ease;
+}
+
+.hub-progress.wide {
+  flex-basis: 100%;
+  margin: 6px 0 0;
+}
+
+.hub-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.hub-summary span {
+  color: var(--mute);
+  font-size: 13px;
+}
+
+.hub-summary strong {
+  font: 700 24px/1.1 var(--font-display);
+}
+
+/* --- Catálogo de módulos --- */
+.hub-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.hub-mod {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hub-mod.is-on {
+  border-color: rgba(47, 200, 107, 0.55);
+}
+
+.hub-mod-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 103, 192, 0.12);
+  color: #0067c0;
+}
+
+.hub-mod-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.hub-mod-body {
+  flex: 1;
+}
+
+.hub-mod-body h3 {
+  margin: 0 0 4px;
+  font: 700 16px/1.3 var(--font-display);
+}
+
+/* --- Dias sem --- */
+.quit-days {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0 2px;
+}
+
+.quit-days strong {
+  font: 700 46px/1 var(--font-display);
+  color: var(--green);
+}
+
+.quit-days span {
+  color: var(--mute);
+  font-weight: 600;
+}
+
+.quit-card .hub-btn {
+  margin-top: 8px;
+}
+
+/* --- Metas financeiras --- */
+.fin-values {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fin-values strong {
+  font: 700 24px/1.15 var(--font-display);
+}
+
+.fin-values span {
+  color: var(--mute);
+  font-size: 13px;
+}
+
+.fin-card.is-done {
+  border-color: rgba(47, 200, 107, 0.6);
+}
+
+.fin-move {
+  margin-top: 10px;
+}
+
+.fin-move input {
+  flex: 1 1 110px;
+  width: 100%;
+}
+
+.fin-log {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--mute);
+}
+
+.fin-log li {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  border-top: 1px dashed var(--line);
+}
+
+/* --- Anotações --- */
+.notes-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 16px;
+  min-height: 460px;
+}
+
+.notes-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.notes-side-top {
+  display: flex;
+  gap: 6px;
+}
+
+.notes-side-top input {
+  flex: 1;
+}
+
+.notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 56vh;
+  overflow-y: auto;
+}
+
+.note-li {
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.note-li:hover {
+  background: var(--panel);
+}
+
+.note-li.active {
+  background: rgba(0, 103, 192, 0.1);
+  border-color: rgba(0, 103, 192, 0.35);
+}
+
+.note-li b {
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-li small {
+  color: var(--mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.notes-editor #note-title {
+  font: 700 20px/1.3 var(--font-display);
+}
+
+.notes-editor textarea {
+  flex: 1;
+  min-height: 340px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.notes-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notes-foot small {
+  color: var(--mute);
+}
+
+/* --- Metas do ano --- */
+.yr-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.yr-nav strong {
+  font: 700 22px/1 var(--font-display);
+  min-width: 64px;
+  text-align: center;
+}
+
+.yr-list,
+.todo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.yr-item,
+.todo-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+:root[data-theme="dark"] .yr-item,
+:root[data-theme="dark"] .todo-item {
+  background: var(--panel);
+}
+
+.yr-check,
+.todo-check {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.yr-main,
+.todo-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.yr-item.is-done .yr-text,
+.todo-item.is-done .todo-text {
+  text-decoration: line-through;
+  color: var(--mute);
+}
+
+.yr-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.yr-bar input[type="range"] {
+  flex: 1;
+  accent-color: var(--green);
+}
+
+.yr-pct {
+  min-width: 40px;
+  text-align: right;
+  font-size: 12.5px;
+}
+
+/* --- Tarefas e lembretes --- */
+.todo-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.todo-tab {
+  padding: 6px 14px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mute);
+}
+
+.todo-tab.active {
+  background: #0067c0;
+  border-color: #0067c0;
+  color: #fff;
+}
+
+.todo-main {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.todo-text {
+  font-weight: 600;
+}
+
+.todo-due {
+  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--mute);
+}
+
+.todo-due.today {
+  color: #0067c0;
+  border-color: rgba(0, 103, 192, 0.4);
+}
+
+.todo-due.late {
+  color: var(--red);
+  border-color: rgba(229, 72, 77, 0.45);
+}
+
+@media (max-width: 860px) {
+  .notes-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .clock-subnav {
+    padding: 12px 14px 0;
+  }
+
+  .hub-wrap {
+    padding: 16px 14px 70px;
+  }
+}

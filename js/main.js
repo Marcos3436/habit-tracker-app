@@ -9,7 +9,8 @@ import { runHealthCheck } from './core/health.js';
 import { state, subscribeUI } from './core/state.js';
 import { initSupabaseModal, sync } from './core/supabase.js';
 import { drawBank, drawTank, initBankTab } from './tabs/bank.js';
-import { drawClock, initClockTab, updateFloatingTimer } from './tabs/clock.js';
+import { initClockTab, updateFloatingTimer } from './tabs/clock.js';
+import { drawHub, initHub, refreshHub } from './tabs/hub.js';
 import { drawDash } from './tabs/dashboard.js';
 import { goToday, initHabitsTab, renderHabits } from './tabs/habits.js';
 import { initReportsModal } from './tabs/reports.js';
@@ -38,7 +39,7 @@ export function setView(view) {
   if (view === 'habits') renderHabits();
   if (view === 'dash') drawDash();
   if (view === 'bank') drawBank();
-  if (view === 'clock') drawClock();
+  if (view === 'clock') drawHub();
   updateFloatingTimer();
 }
 
@@ -53,7 +54,7 @@ function initApp() {
     if (state.activeTab === 'habits') renderHabits();
     if (state.activeTab === 'dash') drawDash();
     if (state.activeTab === 'bank') drawBank();
-    if (state.activeTab === 'clock') drawClock();
+    if (state.activeTab === 'clock') refreshHub();
   });
 
   // Navegação entre abas
@@ -66,6 +67,7 @@ function initApp() {
   initHabitsTab();
   initBankTab();
   initClockTab();
+  initHub();
   initReportsModal();
   initSupabaseModal();
 

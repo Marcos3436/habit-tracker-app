@@ -11,6 +11,7 @@ const MOCK_KEY = 'habit-tracker.is-mock';
 const BK = 'habit-tracker.bank.v1';
 const RK = 'habit-tracker.reward.v1';
 const FK = 'habit-tracker.focus.v1';
+const HK = 'habit-tracker.hub.v1';
 
 /* Constantes de Recompensa (Tanque de Lazer):
  * 0,5h de estudo = 1 crédito = 20 min de lazer
@@ -151,6 +152,19 @@ try {
 
 const now = new Date();
 
+/* Hub "Rabitures": módulos ativos, módulo aberto e os dados de cada módulo (somente local por enquanto;
+ * tudo fica em um único objeto com carimbo `at`, pronto para sincronizar com a nuvem no futuro). */
+let loadedHub = { enabled: ['clock'], active: 'clock', data: {}, at: 0 };
+try {
+  const h = JSON.parse(localStorage.getItem(HK));
+  if (h && typeof h === 'object') {
+    if (Array.isArray(h.enabled)) loadedHub.enabled = h.enabled.filter((x) => typeof x === 'string');
+    if (typeof h.active === 'string') loadedHub.active = h.active;
+    if (h.data && typeof h.data === 'object' && !Array.isArray(h.data)) loadedHub.data = h.data;
+    loadedHub.at = +h.at || 0;
+  }
+} catch (_) {}
+
 /**
  * Estado reativo compartilhado entre os módulos.
  */
@@ -160,6 +174,7 @@ export const state = {
   bank: loadedBank,
   rw: loadedRw,
   focus: loadedFocus,
+  hub: loadedHub,
   activeTab: 'habits',
   view: {
     y: now.getFullYear(),
@@ -218,6 +233,16 @@ export function persistRw() {
 export function saveFocus() {
   try {
     localStorage.setItem(FK, JSON.stringify(state.focus));
+  } catch (_) {}
+}
+
+/**
+ * Salva os módulos ativos e os dados dos módulos do hub "Rabitures" no LocalStorage.
+ */
+export function saveHub() {
+  state.hub.at = Date.now();
+  try {
+    localStorage.setItem(HK, JSON.stringify(state.hub));
   } catch (_) {}
 }
 

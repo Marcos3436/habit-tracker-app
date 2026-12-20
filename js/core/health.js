@@ -9,6 +9,14 @@ import { dim, dow, fmtD, keyOf, nWeeks, parseKey } from './dates.js';
 import { $, DEFAULT_TIP_DELAY, esc } from './dom.js';
 import { HABCREDIT, HABMIN, MINS, PER, state, stats } from './state.js';
 import { advanceBankSquareState } from '../tabs/bank.js';
+import { HUB_MODULE_IDS } from '../tabs/hub.js';
+import {
+  calcGoalProgress,
+  calcQuitStats,
+  calcYearSummary,
+  findDueReminders,
+  normalizeHubState,
+} from '../tabs/modules.js';
 import { calcDashboardSummary } from '../tabs/dashboard.js';
 import { buildMonthlyReportMatrix } from '../tabs/reports.js';
 import {
@@ -283,6 +291,51 @@ export function runHealthCheck(options = {}) {
     assert(unpackRuntime('lixo').session === null, 'Entrada inválida não deve quebrar');
   });
 
+  // 6f. Hub Rabitures: módulos (Dias sem, Metas financeiras, Metas do ano, Lembretes) e lista de módulos ativos
+  test('Rabitures: catálogo de módulos e regras de Dias sem, Metas financeiras, Metas do ano e Lembretes', () => {
+    assert(
+      ['clock', 'quit', 'finance', 'notes', 'year', 'todo'].every((id) => HUB_MODULE_IDS.includes(id)),
+      'Catálogo deve conter Relógio, Dias sem, Metas financeiras, Anotações, Metas do ano e Tarefas'
+    );
+    const t = 20000;
+
+    const q = calcQuitStats({ start: keyOf(t - 10), best: 0 }, t);
+    assert(q.days === 10 && q.best === 10 && q.isRecord, `Dias sem: esperado 10 dias/recorde, obtido ${q.days}/${q.best}`);
+    assert(q.prev === 7 && q.next === 14 && q.remaining === 4 && q.pct === 43, 'Próxima marca de 10 dias deve ser 14 (faltam 4, 43%)');
+    const q2 = calcQuitStats({ start: keyOf(t - 3), best: 30 }, t);
+    assert(q2.best === 30 && !q2.isRecord, 'Recorde anterior maior deve ser preservado');
+    assert(calcQuitStats({ start: keyOf(t) }, t).days === 0, 'Contador iniciado hoje deve marcar 0 dias');
+    assert(calcQuitStats({ start: keyOf(t + 5) }, t).days === 0, 'Data futura não pode gerar dias negativos');
+
+    const g = calcGoalProgress({ target: 1000, saved: 250, deadline: keyOf(t + 60) }, t);
+    assert(g.pct === 25 && g.remaining === 750 && g.monthsLeft === 2 && g.perMonth === 375 && !g.overdue, 'Meta de R$ 1000 com R$ 250 e 60 dias: 25%, faltam 750 (375/mês)');
+    assert(calcGoalProgress({ target: 100, saved: 150 }, t).done === true, 'Meta com valor guardado >= alvo está concluída');
+    assert(calcGoalProgress({ target: 100, saved: 10, deadline: keyOf(t - 1) }, t).overdue === true, 'Prazo passado sem concluir deve ficar vencido');
+    assert(calcGoalProgress({ target: 0, saved: 0 }, t).pct === 0, 'Meta zerada não pode dividir por zero');
+
+    const ys = calcYearSummary([{ year: 2026, progress: 100 }, { year: 2026, progress: 50 }, { year: 2025, progress: 100 }], 2026);
+    assert(ys.total === 2 && ys.done === 1 && ys.avg === 75 && ys.pct === 50, 'Resumo anual deve considerar apenas o ano escolhido');
+
+    const now = new Date('2026-12-20T10:00:00');
+    const due = findDueReminders(
+      [
+        { id: 'a', due: '2026-12-20', time: '09:00' },
+        { id: 'b', due: '2026-12-20', time: '11:00' },
+        { id: 'c', due: '2026-12-20', time: '09:00', notified: true },
+        { id: 'd', due: '2026-12-20', time: '09:00', done: true },
+        { id: 'e', due: '2026-12-20' },
+        { id: 'f', due: '2026-12-19', time: '23:00' },
+      ],
+      now
+    );
+    assert(due.map((x) => x.id).join(',') === 'a,f', `Lembretes vencidos esperados a,f; obtidos ${due.map((x) => x.id)}`);
+
+    const n1 = normalizeHubState({ enabled: ['clock', 'x', 'clock', 'todo'], active: 'zzz' }, HUB_MODULE_IDS);
+    assert(n1.enabled.join(',') === 'clock,todo' && n1.active === 'clock', 'Lista de módulos deve remover ids inválidos/duplicados');
+    assert(normalizeHubState({ enabled: [], active: 'notes' }, HUB_MODULE_IDS).active === 'catalog', 'Sem módulos ativos abre o catálogo');
+    assert(normalizeHubState({ enabled: ['clock'], active: 'catalog' }, HUB_MODULE_IDS).active === 'catalog', 'Catálogo é uma tela válida');
+  });
+
   // 7. Integridade do Estado, DOM e Estabilidade dos Modais (quando no navegador)
   if (checkDOM) {
     test('Integridade do DOM, Identidade "Rabitu" e Estado da Aplicação', () => {
@@ -320,6 +373,8 @@ export function runHealthCheck(options = {}) {
       assert(Array.isArray(state.bank), 'state.bank deve ser um Array');
       assert(state.focus && typeof state.focus === 'object', 'state.focus deve existir');
       assert(Array.isArray(state.focus.timers), 'state.focus.timers deve ser um Array');
+      assert($('tC').textContent.trim() === 'Rabitures', 'A aba do hub deve se chamar "Rabitures"');
+      assert(state.hub && Array.isArray(state.hub.enabled), 'state.hub.enabled deve ser um Array');
     });
 
     test('Estabilidade dos Modais (<dialog>): não fecham ao clicar fora dos campos editáveis', () => {

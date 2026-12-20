@@ -6,7 +6,7 @@
 
 import { keyOf, todayN } from '../core/dates.js';
 import { $, esc, uid } from '../core/dom.js';
-import { DEFAULT_TIMERS, saveFocus, state } from '../core/state.js';
+import { DEFAULT_TIMERS, saveFocus, saveHub, state } from '../core/state.js';
 import { pushFocus, quiet } from '../core/supabase.js';
 
 export const MIN_SESSION_MIN = 15;
@@ -1050,17 +1050,10 @@ function renderClockSidebar() {
   const runningTimers = countRunningTimers();
   const focusRunning = !!(activeSession && !activeSession.paused);
 
+  // Sub-navegação interna do módulo Relógio (a barra lateral agora pertence ao hub "Rabitures").
   return `
-    <aside class="clock-sidebar" aria-label="Menu do Relógio">
-      <div class="clock-sidebar-brand">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9"></circle>
-          <polyline points="12 7 12 12 15.5 14"></polyline>
-        </svg>
-        <span>Relógio</span>
-      </div>
-
-      <button type="button" class="clock-nav-item ${sub === 'focus' ? 'active' : ''}" id="clk-nav-focus">
+    <div class="clock-subnav" role="tablist" aria-label="Seções do Relógio">
+      <button type="button" role="tab" class="clock-subnav-item ${sub === 'focus' ? 'active' : ''}" id="clk-nav-focus">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9"></circle>
           <circle cx="12" cy="12" r="5" stroke-dasharray="3 3"></circle>
@@ -1070,7 +1063,7 @@ function renderClockSidebar() {
         ${focusRunning ? '<span class="clock-nav-badge" title="Sessão ativa">●</span>' : ''}
       </button>
 
-      <button type="button" class="clock-nav-item ${sub === 'timer' ? 'active' : ''}" id="clk-nav-timer">
+      <button type="button" role="tab" class="clock-subnav-item ${sub === 'timer' ? 'active' : ''}" id="clk-nav-timer">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M5 3h14"></path>
           <path d="M5 21h14"></path>
@@ -1080,8 +1073,16 @@ function renderClockSidebar() {
         <span>Temporizador</span>
         ${runningTimers > 0 ? `<span class="clock-nav-badge" title="Temporizadores ativos">${runningTimers}</span>` : ''}
       </button>
-    </aside>
+    </div>
   `;
+}
+
+/**
+ * Resumo do que está rodando no Relógio (usado pelo hub para exibir o indicador na barra lateral).
+ * @returns {{session: boolean, timers: number}}
+ */
+export function getClockActivity() {
+  return { session: !!(activeSession && !activeSession.paused), timers: countRunningTimers() };
 }
 
 function breaksInfoHtml(f) {
@@ -1456,23 +1457,34 @@ function renderTimersView() {
 }
 
 /**
- * Renderiza a aba completa do Relógio de Foco (#clock) com painel lateral e visão ativa.
+ * Indica se o módulo Relógio está sendo exibido agora (aba Rabitures aberta E módulo Relógio ativo).
+ */
+function isClockModuleOpen() {
+  return (
+    state.activeTab === 'clock' &&
+    !!state.hub &&
+    state.hub.active === 'clock' &&
+    state.hub.enabled.includes('clock')
+  );
+}
+
+/**
+ * Renderiza o módulo Relógio dentro da área de conteúdo do hub (#hub-content).
+ * Se o Relógio não estiver visível (outra aba/módulo), apenas atualiza o timer flutuante.
  */
 export function drawClock() {
-  const clockEl = $('clock');
-  if (!clockEl) {
+  const mount = $('hub-content');
+  if (!mount || !isClockModuleOpen()) {
     updateFloatingTimer();
     return;
   }
 
   const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
 
-  clockEl.innerHTML = `
-    <div class="clock-shell">
+  mount.innerHTML = `
+    <div class="clock-module">
       ${renderClockSidebar()}
-      <div class="clock-content">
-        ${sub === 'timer' ? renderTimersView() : renderFocusView()}
-      </div>
+      ${sub === 'timer' ? renderTimersView() : renderFocusView()}
     </div>
   `;
 
@@ -1748,7 +1760,7 @@ function bindClockViewEvents() {
 let floatSig = '';
 
 function collectFloatItems() {
-  const clockOpen = state.activeTab === 'clock';
+  const clockOpen = isClockModuleOpen();
   const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
   const items = [];
 
@@ -1819,6 +1831,10 @@ export function updateFloatingTimer() {
       if (item) {
         state.focus.subtab = item.dataset.ftOpen === 'timer' ? 'timer' : 'focus';
         saveFocus();
+        // Garante que o módulo Relógio esteja ativo no hub (mesmo que tenha sido removido da barra).
+        if (!state.hub.enabled.includes('clock')) state.hub.enabled.unshift('clock');
+        state.hub.active = 'clock';
+        saveHub();
         const tab = $('tC');
         if (tab) tab.click();
       }

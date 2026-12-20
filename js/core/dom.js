@@ -46,12 +46,28 @@ export function ask(msg, label = 'Excluir') {
     $('qyes').textContent = label;
     $('qyes').classList.toggle('danger', label === 'Excluir');
     q.returnValue = '';
+
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      q.onclose = null;
+      q.oncancel = null;
+      resolve(ok);
+    };
+
     $('qyes').onclick = () => {
       q.returnValue = 'y';
-      q.close();
+      if (q.open) q.close('y');
+      finish(true);
     };
-    $('qno').onclick = () => q.close();
-    q.onclose = () => resolve(q.returnValue === 'y');
+    $('qno').onclick = () => {
+      q.returnValue = '';
+      if (q.open) q.close('');
+      finish(false);
+    };
+    q.oncancel = () => finish(false);
+    q.onclose = () => finish(q.returnValue === 'y');
     q.showModal();
   });
 }
