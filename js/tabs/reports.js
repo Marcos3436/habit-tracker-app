@@ -18,7 +18,7 @@ import {
   WD,
 } from '../core/dates.js';
 import { $, esc } from '../core/dom.js';
-import { state } from '../core/state.js';
+import { isHabitPausedOnDay, state } from '../core/state.js';
 
 let reportData = null;
 
@@ -54,12 +54,14 @@ export function buildMonthlyReportMatrix(habits, y, m, today = todayN()) {
 
   let totalDone = 0;
   let totalFails = 0;
+  let totalPossible = 0;
 
   const rows = list.map((h) => {
     const set = new Set(Array.isArray(h.dates) ? h.dates : []);
     const fset = new Set(Array.isArray(h.fails) ? h.fails : []);
     let doneCount = 0;
     let failCount = 0;
+    let pausedEvalCount = 0;
 
     const cells = [];
     for (let i = 0; i < totalDays; i++) {
@@ -67,12 +69,14 @@ export function buildMonthlyReportMatrix(habits, y, m, today = todayN()) {
       const k = keyOf(n);
       const on = set.has(k);
       const x = !on && fset.has(k);
+      const paused = !on && !x && isHabitPausedOnDay(h, n);
       const pl = on && i > 0 && set.has(keyOf(n - 1));
       const nr = on && i < totalDays - 1 && set.has(keyOf(n + 1));
       const fut = n > today;
 
       if (on) doneCount++;
       if (x) failCount++;
+      if (paused && n <= (evalDays > 0 ? evalEnd : endDay)) pausedEvalCount++;
 
       cells.push({
         dayNum: i + 1,
@@ -82,14 +86,17 @@ export function buildMonthlyReportMatrix(habits, y, m, today = todayN()) {
         pl,
         nr,
         x,
+        paused,
         fut,
         isToday: n === today,
       });
     }
 
+    const activeDays = Math.max(0, denomDays - pausedEvalCount);
     totalDone += doneCount;
     totalFails += failCount;
-    const pct = denomDays > 0 ? Math.round((doneCount / denomDays) * 100) : 0;
+    totalPossible += activeDays;
+    const pct = activeDays > 0 ? Math.round((doneCount / activeDays) * 100) : doneCount > 0 ? 100 : 0;
 
     return {
       id: h.id || h.name,
@@ -97,11 +104,11 @@ export function buildMonthlyReportMatrix(habits, y, m, today = todayN()) {
       cells,
       doneCount,
       failCount,
+      pausedEvalCount,
       pct,
     };
   });
 
-  const totalPossible = list.length * denomDays;
   const overallPct = totalPossible > 0 ? Math.round((totalDone / totalPossible) * 100) : 0;
 
   return {
@@ -218,7 +225,7 @@ function buildReport() {
   matrix.rows.forEach((r) => {
     rows.push([
       r.name,
-      ...r.cells.map((c) => (c.on ? '✓' : c.x ? '✕' : '')),
+      ...r.cells.map((c) => (c.on ? '✓' : c.x ? '✕' : c.paused ? '⏸' : '')),
       r.pct + '%',
     ]);
   });
@@ -253,6 +260,7 @@ function showReport() {
       <div class="rpt-legend">
         <span><i class="leg-bar on"></i> Concluído</span>
         <span><i class="leg-bar x"></i> Falha (✕)</span>
+        <span><i class="leg-bar paused"></i> Pausado</span>
       </div>
       <div class="rpt-overall-pill">
         <b>${reportData.overallPct}%</b> concluído
@@ -285,8 +293,10 @@ function showReport() {
               ? 'Concluído ✓'
               : c.x
                 ? 'Não feito ✕'
-                : 'Em branco';
-            return `<td class="rpt-d ${c.on ? 'on' : ''} ${c.pl ? 'pl' : ''} ${c.nr ? 'nr' : ''} ${c.x ? 'x' : ''} ${c.fut ? 'fut' : ''} ${c.isToday ? 'today' : ''}" title="${esc(r.name)} — ${fmtD(c.n)}: ${statusLabel}"><i></i></td>`;
+                : c.paused
+                  ? 'Pausado ⏸'
+                  : 'Em branco';
+            return `<td class="rpt-d ${c.on ? 'on' : ''} ${c.pl ? 'pl' : ''} ${c.nr ? 'nr' : ''} ${c.x ? 'x' : ''} ${c.paused ? 'paused' : ''} ${c.fut ? 'fut' : ''} ${c.isToday ? 'today' : ''}" title="${esc(r.name)} — ${fmtD(c.n)}: ${statusLabel}"><i></i></td>`;
           })
           .join('');
         return `<tr class="rpt-row">

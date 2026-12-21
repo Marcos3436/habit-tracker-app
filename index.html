@@ -82,6 +82,13 @@
       </select>
       <button type="button" id="lzb">OK</button>
     </div>
+    <div class="tank-debt-row">
+      <label for="tkmax" title="Limite máximo de dívida permitida no tanque">Limite:</label>
+      <span>−</span>
+      <input id="tkmax" type="number" min="0" max="100" step="0.5" value="5" aria-label="Limite máximo de dívida em créditos">
+      <span>cr</span>
+    </div>
+    <p class="tank-debt-hint" id="tkhint"></p>
   </aside>
 
   <!-- Tooltip Customizado (Popover API) -->
@@ -93,7 +100,10 @@
   <!-- Modal: Criar / Editar Hábito -->
   <dialog id="dlg">
     <strong id="dtitle" class="dialog-title"></strong>
+    <label class="lab" for="dname">Nome do hábito</label>
     <input id="dname" maxlength="40" placeholder="Ex: 2h de estudo" autocomplete="off">
+    <label class="lab" for="dgoalmin">Meta de tempo diária em minutos (opcional — para vínculo com o Relógio)</label>
+    <input id="dgoalmin" type="number" min="0" max="720" step="5" placeholder="Ex: 120 para 2 horas (0 = sem vínculo)">
     <div class="acts">
       <button type="button" class="del" id="ddel">Excluir</button>
       <button type="button" id="dcancel">Cancelar</button>
@@ -257,6 +267,19 @@
       <button type="button" class="del" id="tdel" style="display:none">Excluir</button>
       <button type="button" id="tcancel">Cancelar</button>
       <button type="button" class="ok" id="tok">Salvar</button>
+    </div>
+  </dialog>
+
+  <!-- Modal: Pausar Hábito (Férias / Descanso) -->
+  <dialog id="pdlg">
+    <strong class="dialog-title">Pausar hábito</strong>
+    <p id="pmsg"></p>
+    <label class="lab" for="puntil">Retomar automaticamente em (opcional)</label>
+    <input id="puntil" type="date">
+    <p class="muted-hint">Deixe em branco para pausar por tempo indeterminado até você clicar em Retomar. Sua ofensiva atual ficará protegida.</p>
+    <div class="acts">
+      <button type="button" id="pcancel">Cancelar</button>
+      <button type="button" class="ok" id="pok">Pausar hábito</button>
     </div>
   </dialog>
 

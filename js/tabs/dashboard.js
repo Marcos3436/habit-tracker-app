@@ -13,7 +13,7 @@ import {
   todayN,
 } from '../core/dates.js';
 import { $, esc } from '../core/dom.js';
-import { state } from '../core/state.js';
+import { isHabitPausedOnDay, state } from '../core/state.js';
 
 let dashRange = 'month';
 
@@ -32,27 +32,31 @@ export function calcDashboardSummary(habits, startDay, endDay) {
     const fset = new Set(Array.isArray(h.fails) ? h.fails : []);
     let done = 0;
     let fails = 0;
+    let pausedDays = 0;
     for (let n = startDay; n <= endDay; n++) {
       const k = keyOf(n);
       if (set.has(k)) done++;
-      if (fset.has(k)) fails++;
+      else if (fset.has(k)) fails++;
+      else if (isHabitPausedOnDay(h, n)) pausedDays++;
     }
-    const missed = Math.max(0, days - done);
-    const pct = Math.round((done / days) * 100);
-    const failPct = Math.max(0, 100 - pct);
+    const activeDays = Math.max(0, days - pausedDays);
+    const missed = Math.max(0, activeDays - done);
+    const pct = activeDays > 0 ? Math.round((done / activeDays) * 100) : done > 0 ? 100 : 0;
+    const failPct = activeDays > 0 ? Math.max(0, 100 - pct) : 0;
     return {
       id: h.id || h.name,
       name: h.name,
       done,
       fails,
+      pausedDays,
       missed,
-      days,
+      days: activeDays,
       pct,
       failPct,
     };
   });
 
-  const totalPossible = list.length * days;
+  const totalPossible = items.reduce((acc, it) => acc + it.days, 0);
   const totalDone = items.reduce((acc, it) => acc + it.done, 0);
   const totalFails = items.reduce((acc, it) => acc + it.fails, 0);
   const overallPct = totalPossible > 0 ? Math.round((totalDone / totalPossible) * 100) : 0;
@@ -62,11 +66,11 @@ export function calcDashboardSummary(habits, startDay, endDay) {
     (a, b) => b.done - a.done || a.fails - b.fails || a.name.localeCompare(b.name)
   );
 
-  // Hábitos mais falhos: prioriza os que têm mais marcações de falha (✕) e menos conclusões no período
+  // Hábitos mais falhos: prioriza os que têm mais marcações de falha (✕) e menos conclusões nos dias ativos
   const mostFailed = [...items]
-    .filter((it) => it.fails > 0 || it.done < days)
+    .filter((it) => it.fails > 0 || it.missed > 0)
     .sort(
-      (a, b) => b.fails - a.fails || a.done - b.done || a.name.localeCompare(b.name)
+      (a, b) => b.fails - a.fails || b.missed - a.missed || a.done - b.done || a.name.localeCompare(b.name)
     );
 
   return {

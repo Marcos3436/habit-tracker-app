@@ -19,7 +19,23 @@ import {
   WD,
 } from '../core/dates.js';
 import { $, ask, esc, uid } from '../core/dom.js';
-import { HABMIN, saveHabits, state, stats } from '../core/state.js';
+import {
+  autoCloseBlankHabitDays,
+  fMin,
+  getActivePauseUntil,
+  HABIT_EDIT_WINDOW_DAYS,
+  HABIT_REGRET_LOCK_DAYS,
+  HABMIN,
+  isHabitCompletionLocked,
+  isHabitCurrentlyPaused,
+  isHabitDayEditable,
+  isHabitPausedOnDay,
+  pauseHabit,
+  resumeHabit,
+  saveHabits,
+  state,
+  stats,
+} from '../core/state.js';
 import {
   deleteHabitRemote,
   pushDay,
@@ -27,9 +43,11 @@ import {
   quiet,
 } from '../core/supabase.js';
 import { addLeisure } from './bank.js';
+import { showInAppNotification } from './clock.js';
 
 let dotsPopupState = null;
 let editingHabit = null;
+let pausingHabit = null;
 let dragState = null;
 
 const isCurrentMonth = () => {
@@ -88,10 +106,56 @@ export function shiftWeek(k) {
   renderHabits();
 }
 
+let lastAutoCloseDay = -1;
+
+/**
+ * Executa o fechamento automático de dias em branco fora da janela de 2 dias passados.
+ * Roda no máximo uma vez por dia (ou quando forçado) e sincroniza as novas falhas com a nuvem.
+ */
+export function runAutoCloseBlankDays(force = false) {
+  const t = todayN();
+  if (!force && lastAutoCloseDay === t) return [];
+  lastAutoCloseDay = t;
+  const since = state.meta && state.meta.autoCloseSince;
+  if (!since) return [];
+  const added = autoCloseBlankHabitDays(state.habits, since, t);
+  if (added.length) {
+    saveHabits(false);
+    added.forEach(({ habitId, key }) => quiet(() => pushDay(habitId, key, 'f')));
+  }
+  return added;
+}
+
+/**
+ * Conclui automaticamente um hábito hoje via vínculo com o Relógio de Foco.
+ * @param {string} habitId
+ * @param {number} [todayInt=todayN()]
+ * @returns {boolean} true se o hábito foi marcado agora (false se já estava concluído ou não encontrado)
+ */
+export function completeHabitFromFocus(habitId, todayInt = todayN()) {
+  const h = state.habits.find((x) => x.id === habitId);
+  if (!h) return false;
+  const k = keyOf(todayInt);
+  h.dates = h.dates || [];
+  h.fails = h.fails || [];
+  h.confirmedAt = h.confirmedAt || {};
+  if (h.dates.includes(k)) return false;
+
+  h.fails = h.fails.filter((d) => d !== k);
+  h.dates.push(k);
+  h.confirmedAt[k] = Date.now();
+  addLeisure(HABMIN);
+  saveHabits();
+  if (state.activeTab === 'habits') renderHabits();
+  quiet(() => pushDay(h.id, k, 'd'));
+  return true;
+}
+
 /**
  * Renderiza a grade semanal de hábitos (#main) e atualiza a melhor ofensiva no topo.
  */
 export function renderHabits() {
+  runAutoCloseBlankDays(false);
   const V = state.view;
   const t = todayN();
   const ms = mStart(V.y, V.m);
@@ -119,29 +183,62 @@ export function renderHabits() {
     .map((h) => {
       const set = new Set(h.dates);
       const fs = new Set(h.fails || []);
-      const s = stats(h);
+      const s = stats(h, t);
+      const pausedNow = isHabitCurrentlyPaused(h, t);
+      const pauseUntil = pausedNow ? getActivePauseUntil(h, t) : null;
+      const pauseLabel = pauseUntil ? `Pausado até ${fmtD(parseKey(pauseUntil))}` : 'Pausado';
+
       const cells = days
         .map((d, i) => {
           const k = keyOf(d.n);
           const on = set.has(k);
+          const x = !on && fs.has(k);
+          const paused = !on && !x && isHabitPausedOnDay(h, d.n);
           const pl = i > 0 && days[i - 1].in && set.has(keyOf(d.n - 1));
           const nr = i < 6 && days[i + 1].in && set.has(keyOf(d.n + 1));
-          return `<div class="d ${on ? 'on' : ''} ${on && pl ? 'pl' : ''} ${on && nr ? 'nr' : ''} ${fs.has(k) ? 'x' : ''} ${d.n > t ? 'fut' : ''} ${d.in ? '' : 'off'}" data-h="${h.id}" data-n="${d.n}"><i></i></div>`;
+          const fut = d.n > t;
+          const regretLocked = on && isHabitCompletionLocked(h, d.n, Date.now(), t);
+          const locked = (!fut && !isHabitDayEditable(d.n, t)) || regretLocked;
+          const tip = paused
+            ? 'Hábito pausado — ofensiva protegida'
+            : regretLocked
+              ? `Confirmado em definitivo: não é possível desmarcar após ${HABIT_REGRET_LOCK_DAYS} dias`
+              : locked
+                ? `Bloqueado: só é possível alterar os últimos ${HABIT_EDIT_WINDOW_DAYS} dias`
+                : '';
+          return `<div class="d ${on ? 'on' : ''} ${on && pl ? 'pl' : ''} ${on && nr ? 'nr' : ''} ${x ? 'x' : ''} ${paused ? 'paused' : ''} ${fut ? 'fut' : ''} ${locked ? 'locked' : ''} ${d.in ? '' : 'off'}" data-h="${h.id}" data-n="${d.n}"${tip ? ` title="${tip}"` : ''}><i></i></div>`;
         })
         .join('');
 
-      return `<div class="h" data-id="${h.id}">
+      const goalMin = +h.goalMin || 0;
+      const todayKey = keyOf(t);
+      const focusDoneToday =
+        goalMin > 0 && state.focus && state.focus.linkProgress && state.focus.linkProgress['habit:' + h.id]
+          ? Math.round(state.focus.linkProgress['habit:' + h.id][todayKey] || 0)
+          : 0;
+      const goalBadge =
+        goalMin > 0
+          ? `<span class="goal-chip" title="Meta de foco vinculada: ${focusDoneToday}/${goalMin} min hoje">⏱ ${esc(fMin(goalMin))}</span>`
+          : '';
+
+      return `<div class="h ${pausedNow ? 'is-paused' : ''}" data-id="${h.id}">
         <div class="g">
           <div class="nm">
             <b class="grip">⋮⋮</b>
             <span data-open="${h.id}">${esc(h.name)}</span>
-            <button type="button" data-edit="${h.id}">✎</button>
-            <button type="button" data-del="${h.id}">✕</button>
+            ${goalBadge}
+            ${
+              pausedNow
+                ? `<button type="button" class="pause-pill" data-resume="${h.id}" title="Clique para retomar este hábito">⏸ ${esc(pauseLabel)}</button>`
+                : `<button type="button" data-pause="${h.id}" title="Pausar hábito (férias / descanso)">⏸</button>`
+            }
+            <button type="button" data-edit="${h.id}" title="Editar hábito">✎</button>
+            <button type="button" data-del="${h.id}" title="Excluir hábito">✕</button>
           </div>
           ${cells}
           <div class="st">
-            <button type="button" class="fire ${s.cur ? 'on' : ''}" data-streak="${h.id}" title="Ver detalhes da ofensiva">
-              🔥<b>${s.cur}</b>
+            <button type="button" class="fire ${s.cur ? 'on' : ''} ${pausedNow ? 'is-paused' : ''}" data-streak="${h.id}" title="${pausedNow ? 'Ofensiva protegida durante a pausa' : 'Ver detalhes da ofensiva'}">
+              ${pausedNow ? '🧊' : '🔥'}<b>${s.cur}</b>
             </button>
           </div>
         </div>
@@ -164,18 +261,51 @@ export function renderHabits() {
  * @param {'d'|'f'|''|null} to Estado alvo explícito ou null para avançar no ciclo
  */
 function mark(id, n, to) {
-  if (n > todayN()) return; // Dias futuros não podem ser marcados
+  const t = todayN();
+  if (n > t) return; // Dias futuros não podem ser marcados
+  if (!isHabitDayEditable(n, t)) {
+    showInAppNotification(
+      '🔒 Registro bloqueado',
+      `Para manter a credibilidade do histórico, só é possível alterar marcações dos últimos ${HABIT_EDIT_WINDOW_DAYS} dias.`,
+      3200
+    );
+    return;
+  }
   const h = state.habits.find((x) => x.id === id);
   if (!h) return;
 
   const k = keyOf(n);
   h.fails = h.fails || [];
+  h.confirmedAt = h.confirmedAt || {};
   const cur = h.dates.includes(k) ? 'd' : h.fails.includes(k) ? 'f' : '';
+
+  if (cur === 'd' && isHabitCompletionLocked(h, n, Date.now(), t)) {
+    showInAppNotification(
+      '🔒 Trava de arrependimento',
+      `Este hábito já foi confirmado há mais de ${HABIT_REGRET_LOCK_DAYS} dias e não pode mais ser desmarcado.`,
+      3200
+    );
+    return;
+  }
+
+  if (isHabitPausedOnDay(h, n) && !h.dates.includes(k)) {
+    showInAppNotification(
+      '⏸ Hábito pausado',
+      `"${h.name}" está em pausa neste dia (ofensiva protegida). Clique em Pausado para retomar.`,
+      3200
+    );
+    return;
+  }
   const nx = to !== null ? (cur === to ? '' : to) : { '': 'd', d: 'f', f: '' }[cur];
 
   h.dates = h.dates.filter((d) => d !== k);
   h.fails = h.fails.filter((d) => d !== k);
-  if (nx === 'd') h.dates.push(k);
+  if (nx === 'd') {
+    h.dates.push(k);
+    h.confirmedAt[k] = Date.now();
+  } else {
+    delete h.confirmedAt[k];
+  }
   if (nx === 'f') h.fails.push(k);
 
   // ✓ soma minutos de lazer; desmarcar ✓ retira os minutos correspondentes
@@ -207,9 +337,10 @@ function drawDots() {
     const n = ms + i;
     const k = keyOf(n);
     const on = set.has(k);
-    const x = fs.has(k);
+    const x = !on && fs.has(k);
+    const paused = !on && !x && isHabitPausedOnDay(h, n);
     if (on) c++;
-    g += `<span class="dot ${on ? 'on' : ''} ${x ? 'x' : ''} ${n > t ? 'fut' : ''} ${n === t ? 't' : ''}" title="${fmtD(n)}">${x ? '✕' : i + 1}</span>`;
+    g += `<span class="dot ${on ? 'on' : ''} ${x ? 'x' : ''} ${paused ? 'paused' : ''} ${n > t ? 'fut' : ''} ${n === t ? 't' : ''}" title="${fmtD(n)}${paused ? ' (Pausado)' : ''}">${x ? '✕' : paused ? '⏸' : i + 1}</span>`;
   }
 
   $('pname').textContent = h.name;
@@ -257,11 +388,16 @@ function openStreak(id) {
   }
 
   const last = [...set].sort().pop();
+  const pausedNow = isHabitCurrentlyPaused(h, t);
+  const pauseUntil = pausedNow ? getActivePauseUntil(h, t) : null;
   const row = (l, v) => `<div class="fr"><span>${l}</span><b>${v}</b></div>`;
 
   $('fname').textContent = h.name;
   $('fbody').innerHTML =
-    `<div class="fbig">🔥<b>${s.cur}</b><small>${s.cur === 1 ? 'dia seguido' : 'dias seguidos'}</small></div>` +
+    `<div class="fbig">${pausedNow ? '🧊' : '🔥'}<b>${s.cur}</b><small>${s.cur === 1 ? 'dia seguido' : 'dias seguidos'}${pausedNow ? ' · pausado' : ''}</small></div>` +
+    (pausedNow
+      ? row('Status', pauseUntil ? `Pausado até ${fmtD(parseKey(pauseUntil))}` : 'Pausado (indeterminado)')
+      : '') +
     row('Ofensiva atual', s.cur) +
     row('Maior ofensiva', s.best) +
     row('Total de dias concluídos', s.total) +
@@ -278,6 +414,8 @@ function openHabitModal(id) {
   editingHabit = id ? state.habits.find((h) => h.id === id) : null;
   $('dtitle').textContent = editingHabit ? 'Editar hábito' : 'Novo hábito';
   $('dname').value = editingHabit ? editingHabit.name : '';
+  const gm = $('dgoalmin');
+  if (gm) gm.value = editingHabit && editingHabit.goalMin > 0 ? String(editingHabit.goalMin) : '';
   $('ddel').style.display = editingHabit ? '' : 'none';
   $('dlg').showModal();
   $('dname').focus();
@@ -286,17 +424,74 @@ function openHabitModal(id) {
 function submitHabitForm() {
   const name = $('dname').value.trim();
   if (!name) return;
+  const gmEl = $('dgoalmin');
+  const rawGoal = gmEl ? Math.round(+(gmEl.value || 0)) : 0;
+  const goalMin = rawGoal > 0 ? Math.min(720, rawGoal) : 0;
   let h = editingHabit;
   if (h) {
     h.name = name;
+    h.goalMin = goalMin;
   } else {
-    h = { id: uid(), name, dates: [], fails: [] };
+    h = {
+      id: uid(),
+      name,
+      dates: [],
+      fails: [],
+      pauses: [],
+      confirmedAt: {},
+      goalMin,
+      createdAt: keyOf(todayN()),
+    };
     state.habits.push(h);
   }
   saveHabits();
   $('dlg').close();
   renderHabits();
   quiet(pushHabits);
+}
+
+/* ---------- Modal: Pausar Hábito (#pdlg) ---------- */
+
+function openPauseModal(id) {
+  const h = state.habits.find((x) => x.id === id);
+  if (!h) return;
+  const pdlg = $('pdlg');
+  if (!pdlg) return;
+  pausingHabit = h;
+  const s = stats(h);
+  $('pmsg').textContent = `Pausar "${h.name}" protege sua ofensiva atual de ${s.cur} ${s.cur === 1 ? 'dia' : 'dias'} enquanto você descansa.`;
+  const untilInput = $('puntil');
+  untilInput.min = keyOf(todayN());
+  untilInput.value = '';
+  pdlg.showModal();
+}
+
+function confirmPauseHabit() {
+  if (!pausingHabit) return;
+  const raw = ($('puntil').value || '').trim();
+  // O usuário informa a data em que deseja RETOMAR, então o último dia pausado é o dia anterior
+  // (se escolher hoje, pausa só hoje; se escolher data futura, pausa até a véspera do retorno).
+  let untilKey = null;
+  if (raw) {
+    const n = parseKey(raw);
+    const t = todayN();
+    if (Number.isFinite(n)) {
+      untilKey = n > t ? keyOf(n - 1) : keyOf(t);
+    }
+  }
+  pauseHabit(pausingHabit, untilKey, todayN());
+  pausingHabit = null;
+  saveHabits();
+  $('pdlg').close();
+  renderHabits();
+}
+
+function handleResumeHabit(id) {
+  const h = state.habits.find((x) => x.id === id);
+  if (!h) return;
+  resumeHabit(h, todayN());
+  saveHabits();
+  renderHabits();
 }
 
 /* ---------- Inicialização de Eventos da Aba Hábitos ---------- */
@@ -322,6 +517,16 @@ export function initHabitsTab() {
     const op = e.target.closest('[data-open]');
     if (op) {
       openDots(op.dataset.open);
+      return;
+    }
+    const ps = e.target.closest('[data-pause]');
+    if (ps) {
+      openPauseModal(ps.dataset.pause);
+      return;
+    }
+    const rs = e.target.closest('[data-resume]');
+    if (rs) {
+      handleResumeHabit(rs.dataset.resume);
       return;
     }
     const ed = e.target.closest('[data-edit]');
@@ -410,6 +615,16 @@ export function initHabitsTab() {
   // Modal de Ofensiva (#fdlg)
   $('fclose').onclick = () => fdlg.close();
 
+  // Modal de Pausa (#pdlg)
+  const pdlg = $('pdlg');
+  if (pdlg) {
+    $('pok').onclick = confirmPauseHabit;
+    $('pcancel').onclick = () => {
+      pausingHabit = null;
+      pdlg.close();
+    };
+  }
+
   // Modal de Criar / Editar Hábito (#dlg)
   $('new').onclick = () => openHabitModal();
   $('dok').onclick = submitHabitForm;
@@ -417,6 +632,11 @@ export function initHabitsTab() {
   $('dname').onkeydown = (e) => {
     if (e.key === 'Enter') submitHabitForm();
   };
+  if ($('dgoalmin')) {
+    $('dgoalmin').onkeydown = (e) => {
+      if (e.key === 'Enter') submitHabitForm();
+    };
+  }
   $('ddel').onclick = () => {
     const h = editingHabit;
     if (!h) return;

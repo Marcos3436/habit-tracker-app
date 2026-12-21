@@ -7,9 +7,33 @@
 
 import { dim, dow, fmtD, keyOf, nWeeks, parseKey } from './dates.js';
 import { $, DEFAULT_TIP_DELAY, esc } from './dom.js';
-import { HABCREDIT, HABMIN, MINS, PER, state, stats } from './state.js';
+import {
+  DEFAULT_MAX_DEBT_CREDITS,
+  HABCREDIT,
+  HABIT_EDIT_WINDOW_DAYS,
+  HABIT_REGRET_LOCK_DAYS,
+  HABMIN,
+  autoCloseBlankHabitDays,
+  canSpendLeisure,
+  isHabitCompletionLocked,
+  isHabitCurrentlyPaused,
+  isHabitDayEditable,
+  isHabitPausedOnDay,
+  MINS,
+  pauseHabit,
+  PER,
+  pickDebtMotivationMessage,
+  resumeHabit,
+  state,
+  stats,
+} from './state.js';
 import { advanceBankSquareState } from '../tabs/bank.js';
-import { HUB_MODULE_IDS } from '../tabs/hub.js';
+import {
+  buildDonutSegments,
+  calcExpenseSummary,
+  getAllExpenseCategories,
+} from '../tabs/expenses.js';
+import { HUB_MODULE_IDS, reorderHubModules } from '../tabs/hub.js';
 import {
   calcGoalProgress,
   calcQuitStats,
@@ -26,6 +50,7 @@ import {
   NOTIFY_DURATION_MS,
   RUNTIME_KEY,
   TCARD_CIRC,
+  applyLinkedFocusMinutes,
   buildPhaseNotification,
   buildSessionPlan,
   buildTimerNotification,
@@ -182,10 +207,10 @@ export function runHealthCheck(options = {}) {
     assert(formatCountdown(3661) === '01:01:01', '3661s deve formatar como 01:01:01');
   });
 
-  // 6b. Relógio de Foco: alarme de 5s, notificações de 5s e detecção de meta batida
-  test('Relógio de Foco: alarme repetitivo de 5s, notificações de 5s e meta batida', () => {
-    assert(ALARM_DURATION_MS === 5000, 'Duração do alarme sonoro deve ser 5000ms (5s)');
-    assert(ALARM_REPEAT_CYCLES === 5, 'Alarme deve repetir por 5 ciclos em 5 segundos');
+  // 6b. Relógio de Foco: alarme de 4 bips (4s), notificações de 5s e detecção de meta batida
+  test('Relógio de Foco: alarme repetitivo de 4 bips (4s), notificações de 5s e meta batida', () => {
+    assert(ALARM_DURATION_MS === 4000, 'Duração do alarme sonoro deve ser 4000ms (4 bips)');
+    assert(ALARM_REPEAT_CYCLES === 4, 'Alarme deve repetir por 4 bips/ciclos');
     assert(NOTIFY_DURATION_MS === 5000, 'Duração da notificação deve ser 5000ms (5s)');
     assert(resolveAlarmId({ sound: true, soundType: 'bell' }) === 'bell', 'Deve respeitar o som escolhido');
     assert(resolveAlarmId({ sound: false, soundType: 'bell' }) === 'off', 'sound=false silencia o alarme');
@@ -294,8 +319,8 @@ export function runHealthCheck(options = {}) {
   // 6f. Hub Rabitures: módulos (Dias sem, Metas financeiras, Metas do ano, Lembretes) e lista de módulos ativos
   test('Rabitures: catálogo de módulos e regras de Dias sem, Metas financeiras, Metas do ano e Lembretes', () => {
     assert(
-      ['clock', 'quit', 'finance', 'notes', 'year', 'todo'].every((id) => HUB_MODULE_IDS.includes(id)),
-      'Catálogo deve conter Relógio, Dias sem, Metas financeiras, Anotações, Metas do ano e Tarefas'
+      ['clock', 'quit', 'finance', 'notes', 'year', 'todo', 'expenses'].every((id) => HUB_MODULE_IDS.includes(id)),
+      'Catálogo deve conter Relógio, Dias sem, Metas financeiras, Anotações, Metas do ano, Tarefas e Controle de gastos'
     );
     const t = 20000;
 
@@ -334,6 +359,145 @@ export function runHealthCheck(options = {}) {
     assert(n1.enabled.join(',') === 'clock,todo' && n1.active === 'clock', 'Lista de módulos deve remover ids inválidos/duplicados');
     assert(normalizeHubState({ enabled: [], active: 'notes' }, HUB_MODULE_IDS).active === 'catalog', 'Sem módulos ativos abre o catálogo');
     assert(normalizeHubState({ enabled: ['clock'], active: 'catalog' }, HUB_MODULE_IDS).active === 'catalog', 'Catálogo é uma tela válida');
+    assert(
+      reorderHubModules(['clock', 'quit', 'notes'], ['notes', 'clock', 'quit']).join(',') === 'notes,clock,quit',
+      'Reordenação de módulos no Rabitures deve aplicar a nova ordem'
+    );
+    assert(
+      reorderHubModules(['clock', 'quit'], ['quit', 'invalido']).join(',') === 'quit,clock',
+      'Reordenação deve ignorar ids desconhecidos e preservar módulos faltantes'
+    );
+  });
+
+  // 6g. Trava de 2 dias passados e Pausa de Hábitos (Modo Férias preservando ofensiva)
+  test('Hábitos: trava de edição após 2 dias passados e pausa sem perder a ofensiva', () => {
+    const t = 20500;
+    assert(HABIT_EDIT_WINDOW_DAYS === 2, 'Janela de edição de hábitos deve ser de 2 dias passados');
+    assert(isHabitDayEditable(t, t) === true, 'Hoje deve ser editável');
+    assert(isHabitDayEditable(t - 1, t) === true, 'Ontem (1 dia atrás) deve ser editável');
+    assert(isHabitDayEditable(t - 2, t) === true, 'Anteontem (2 dias atrás) deve ser editável');
+    assert(isHabitDayEditable(t - 3, t) === false, '3 dias atrás deve estar bloqueado');
+    assert(isHabitDayEditable(t + 1, t) === false, 'Amanhã (futuro) deve estar bloqueado');
+
+    // Hábito feito por 3 dias (t-5, t-4, t-3), pausado de t-2 até hoje (t)
+    const h = {
+      id: 'hp1',
+      name: 'Estudar',
+      dates: [keyOf(t - 5), keyOf(t - 4), keyOf(t - 3)],
+      fails: [],
+      pauses: [],
+    };
+    pauseHabit(h, null, t - 2);
+    assert(isHabitCurrentlyPaused(h, t) === true, 'Hábito com pausa aberta deve estar pausado hoje');
+    assert(isHabitPausedOnDay(h, t - 1) === true, 'Dia intermediário da pausa deve constar como pausado');
+    assert(stats(h, t).cur === 3, `Ofensiva atual durante pausa deve permanecer 3, obtida ${stats(h, t).cur}`);
+
+    // Retoma hoje (t) e conclui hoje: ofensiva sobe de 3 para 4 atravessando a ponte de pausa!
+    resumeHabit(h, t);
+    assert(isHabitCurrentlyPaused(h, t) === false, 'Após retomar hoje não deve mais estar pausado');
+    assert(isHabitPausedOnDay(h, t - 1) === true, 'Dias anteriores da pausa continuam protegidos após retomar');
+    h.dates.push(keyOf(t));
+    const stResumed = stats(h, t);
+    assert(stResumed.cur === 4 && stResumed.best === 4, `Após retomar e concluir hoje, cur/best devem ser 4, obtido ${stResumed.cur}/${stResumed.best}`);
+
+    // Dashboard não deve penalizar dias pausados como falhos
+    const ds = calcDashboardSummary([h], t - 5, t); // 6 dias: 4 feitos, 2 pausados (t-2, t-1) -> 4/4 = 100%
+    assert(ds.overallPct === 100 && ds.mostFailed.length === 0, `Dias pausados não devem contar como falhos no Dashboard (pct=${ds.overallPct}, failed=${ds.mostFailed.length})`);
+  });
+
+  // 6h. Trava de "Arrependimento" nativa (2 dias após confirmação) e Fechamento automático de dias em branco
+  test('Hábitos: trava de arrependimento (2 dias após confirmação) e fechamento automático de dias em branco', () => {
+    const t = 20500;
+    const nowMs = 1_750_000_000_000;
+    const dayMs = 86400000;
+    assert(HABIT_REGRET_LOCK_DAYS === 2, 'Prazo da trava de arrependimento deve ser de 2 dias');
+
+    const hLock = {
+      id: 'hl1',
+      name: 'Meditar',
+      dates: [keyOf(t), keyOf(t - 1)],
+      fails: [],
+      pauses: [],
+      confirmedAt: {
+        [keyOf(t)]: nowMs - dayMs, // 1 dia atrás -> ainda desmarcável
+        [keyOf(t - 1)]: nowMs - 2 * dayMs - 1000, // > 2 dias após confirmação -> travado
+      },
+    };
+    assert(isHabitCompletionLocked(hLock, t, nowMs, t) === false, 'Hábito confirmado há 1 dia ainda pode ser desmarcado');
+    assert(isHabitCompletionLocked(hLock, t - 1, nowMs, t) === true, 'Hábito confirmado há mais de 2 dias deve ficar travado contra arrependimento');
+
+    // Fechamento automático de dias em branco (apenas da data de ativação em diante, respeitando createdAt e pausas)
+    const hAuto = {
+      id: 'ha1',
+      name: 'Leitura',
+      dates: [keyOf(t - 4)],
+      fails: [],
+      pauses: [{ from: keyOf(t - 5), to: keyOf(t - 5) }],
+      createdAt: keyOf(t - 6),
+    };
+    const closed = autoCloseBlankHabitDays([hAuto], keyOf(t - 5), t, 2);
+    assert(closed.length === 1 && closed[0].key === keyOf(t - 3), `Deve fechar apenas t-3 (t-6 antes do since, t-5 pausado, t-4 feito, t-2 dentro da janela), obtido ${JSON.stringify(closed)}`);
+    assert(hAuto.fails.includes(keyOf(t - 3)), 'Dia fechado automaticamente deve ser gravado em fails');
+    assert(!hAuto.fails.includes(keyOf(t - 2)) && !hAuto.fails.includes(keyOf(t - 5)) && !hAuto.fails.includes(keyOf(t - 6)), 'Não deve alterar dias pausados, anteriores à ativação ou dentro da janela');
+  });
+
+  // 6i. Tanque de Lazer: Bloqueio de dívida máxima configurável e mensagens motivacionais
+  test('Tanque de Lazer: bloqueio de dívida configurável e mensagens motivacionais', () => {
+    assert(DEFAULT_MAX_DEBT_CREDITS === 5, 'Teto padrão de dívida deve ser 5 créditos');
+    const okSpend = canSpendLeisure(-4, 20, 5); // -4 - 1 = -5 (no limite exato)
+    assert(okSpend.allowed === true && okSpend.afterBalance === -5, 'Gastar até o limite exato (-5) deve ser permitido');
+    const blockedSpend = canSpendLeisure(-4, 40, 5); // -4 - 2 = -6 (ultrapassa -5)
+    assert(blockedSpend.allowed === false && blockedSpend.afterBalance === -6, 'Gastar além do limite (-6 < -5) deve ser bloqueado');
+    const zeroDebt = canSpendLeisure(0, 20, 0);
+    assert(zeroDebt.allowed === false, 'Com teto 0, não deve permitir saldo negativo');
+
+    const msgBlocked = pickDebtMotivationMessage(-5, 5, true, 0);
+    const msgWarn = pickDebtMotivationMessage(-2, 5, false, 1);
+    assert(msgBlocked.title && msgBlocked.title.includes('-5') && msgBlocked.body, 'Mensagem de bloqueio deve ser motivacional e citar o teto');
+    assert(msgWarn.title && msgWarn.body, 'Mensagem de atenção ao saldo negativo deve existir');
+  });
+
+  // 6j. Vínculo exclusivo do Relógio de Foco com Hábitos (meta em min) e Banco de Horas
+  test('Relógio de Foco: vínculo exclusivo com hábito escolhido e Banco de Horas', () => {
+    const todayKey = '2026-12-21';
+    const habits = [
+      { id: 'h1', name: 'Estudar', goalMin: 60, dates: [] },
+      { id: 'h2', name: 'Ler', goalMin: 30, dates: [] },
+    ];
+    const bank = [{ id: 'b1', name: 'Curso JS', hours: 1, done: [], half: [] }];
+    const lp = {};
+
+    const r1 = applyLinkedFocusMinutes({ type: 'habit', id: 'h1' }, 30, { habits, bank, linkProgress: lp, todayKey });
+    assert(r1.matched && r1.accumulated === 30 && !r1.habitCompleted, '30/60 min deve acumular sem concluir ainda');
+    assert(lp['habit:h2'] === undefined, 'Outro hábito com meta de tempo (h2) NÃO pode receber minutos do foco de h1');
+
+    const r2 = applyLinkedFocusMinutes({ type: 'habit', id: 'h1' }, 30, { habits, bank, linkProgress: lp, todayKey });
+    assert(r2.matched && r2.accumulated === 60 && r2.habitCompleted === true, 'Ao atingir 60/60 min, h1 deve sinalizar conclusão automática');
+    assert(lp['habit:h2'] === undefined, 'h2 continua intacto após conclusão de h1');
+
+    const rb = applyLinkedFocusMinutes({ type: 'bank', id: 'b1' }, 90, { habits, bank, linkProgress: lp, todayKey });
+    assert(rb.matched && rb.bankSquaresEarned === 1 && rb.accumulated === 30, '90 min em atividade de 1h deve conceder 1 quadradinho e guardar 30 min de sobra');
+  });
+
+  // 6k. Rabitures — Controle de Gastos: resumo mensal, limites e gráfico de rosca
+  test('Rabitures (Controle de Gastos): receitas, despesas, saldo, limites e fatias SVG', () => {
+    const cats = getAllExpenseCategories();
+    const entries = [
+      { id: 'e1', type: 'income', desc: 'Salário', amount: 3000, categoryId: 'salario', date: '2026-12-05' },
+      { id: 'e2', type: 'expense', desc: 'Aluguel', amount: 1200, categoryId: 'aluguel', date: '2026-12-06' },
+      { id: 'e3', type: 'expense', desc: 'Cinema', amount: 400, categoryId: 'lazer', date: '2026-12-10' },
+      { id: 'e4', type: 'expense', desc: 'Mês passado', amount: 999, categoryId: 'lazer', date: '2026-11-20' },
+    ];
+    const sum = calcExpenseSummary(entries, '2026-12', cats, { lazer: 350 });
+    assert(sum.totalIncome === 3000 && sum.totalExpense === 1600 && sum.balance === 1400, `Resumo esperado 3000/1600/1400, obtido ${sum.totalIncome}/${sum.totalExpense}/${sum.balance}`);
+    assert(sum.byCategory.length === 2, 'Deve agrupar em 2 categorias no mês 2026-12');
+    assert(sum.byCategory[0].id === 'aluguel' && sum.byCategory[0].pct === 75, 'Aluguel deve ser 75% das despesas');
+    assert(sum.byCategory[1].id === 'lazer' && sum.byCategory[1].overBudget === true, 'Lazer (400 > 350) deve sinalizar overBudget');
+
+    const segs = buildDonutSegments(sum.byCategory, 68);
+    const totalLen = segs.reduce((a, s) => a + s.length, 0);
+    const circ = 2 * Math.PI * 68;
+    assert(segs.length === 2 && Math.abs(totalLen - circ) < 0.01, 'Soma dos arcos do gráfico de rosca deve fechar a circunferência completa');
   });
 
   // 7. Integridade do Estado, DOM e Estabilidade dos Modais (quando no navegador)
@@ -357,6 +521,7 @@ export function runHealthCheck(options = {}) {
         'rdlg',
         'sdlg',
         'qdlg',
+        'pdlg',
         'gdlg',
         'cdlg',
         'tdlg',
@@ -378,7 +543,7 @@ export function runHealthCheck(options = {}) {
     });
 
     test('Estabilidade dos Modais (<dialog>): não fecham ao clicar fora dos campos editáveis', () => {
-      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'rdlg', 'sdlg', 'qdlg', 'gdlg', 'cdlg', 'tdlg'];
+      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'rdlg', 'sdlg', 'qdlg', 'pdlg', 'gdlg', 'cdlg', 'tdlg'];
       for (const id of dialogIds) {
         const dlg = $(id);
         assert(dlg !== null, `Modal #${id} não encontrado`);

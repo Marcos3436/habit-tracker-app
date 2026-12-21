@@ -375,9 +375,21 @@ export async function sync() {
     rh.sort((a, b) => (a.position || 0) - (b.position || 0)).forEach((r) => {
       const existing = state.habits.find((h) => h.id === r.id);
       if (!existing) {
-        state.habits.push({ id: r.id, name: r.name, dates: [], fails: [] });
+        state.habits.push({
+          id: r.id,
+          name: r.name,
+          dates: [],
+          fails: [],
+          pauses: [],
+          confirmedAt: {},
+          goalMin: 0,
+          createdAt: null,
+        });
       } else {
         existing.name = r.name;
+        existing.pauses = existing.pauses || [];
+        existing.confirmedAt = existing.confirmedAt || {};
+        existing.goalMin = existing.goalMin || 0;
       }
     });
 

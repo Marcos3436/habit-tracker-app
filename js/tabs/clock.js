@@ -162,6 +162,81 @@ export function formatHoursDisplay(minutes) {
   };
 }
 
+/**
+ * Credita minutos reais de foco exclusivamente no alvo vinculado (um hábito com meta de tempo
+ * ou uma atividade do Banco de Horas). Função pura (não toca outros hábitos nem o DOM).
+ * @param {null|{type: 'habit'|'bank', id: string}} target
+ * @param {number} mins Minutos cronometrados a creditar
+ * @param {{habits?: Array, bank?: Array, linkProgress?: Object, todayKey: string}} ctx
+ * @returns {{matched: boolean, type: string|null, name: string, accumulated: number, goalMin: number, habitCompleted: boolean, bankSquaresEarned: number, linkProgress: Object}}
+ */
+export function applyLinkedFocusMinutes(target, mins, ctx = {}) {
+  const lp = ctx.linkProgress && typeof ctx.linkProgress === 'object' ? ctx.linkProgress : {};
+  const empty = {
+    matched: false,
+    type: null,
+    name: '',
+    accumulated: 0,
+    goalMin: 0,
+    habitCompleted: false,
+    bankSquaresEarned: 0,
+    linkProgress: lp,
+  };
+  if (!target || !target.id || !(mins > 0)) return empty;
+
+  const todayKey = ctx.todayKey || keyOf(todayN());
+
+  if (target.type === 'habit') {
+    const habits = Array.isArray(ctx.habits) ? ctx.habits : [];
+    const h = habits.find((x) => x && x.id === target.id);
+    const goalMin = h ? Math.max(0, Math.round(+h.goalMin || 0)) : 0;
+    if (!h || goalMin <= 0) return empty;
+
+    const k = 'habit:' + h.id;
+    if (!lp[k] || typeof lp[k] !== 'object') lp[k] = {};
+    const prev = Math.max(0, Math.round(+lp[k][todayKey] || 0));
+    const acc = prev + Math.round(mins);
+    lp[k][todayKey] = acc;
+    const alreadyDone = Array.isArray(h.dates) && h.dates.includes(todayKey);
+
+    return {
+      matched: true,
+      type: 'habit',
+      name: h.name || 'Hábito',
+      accumulated: acc,
+      goalMin,
+      habitCompleted: acc >= goalMin && !alreadyDone,
+      bankSquaresEarned: 0,
+      linkProgress: lp,
+    };
+  }
+
+  if (target.type === 'bank') {
+    const bank = Array.isArray(ctx.bank) ? ctx.bank : [];
+    const b = bank.find((x) => x && x.id === target.id);
+    if (!b) return empty;
+    const blockMin = Math.max(15, Math.round((+b.hours || 1) * 60));
+    const k = 'bank:' + b.id;
+    if (!lp[k] || typeof lp[k] !== 'object') lp[k] = { remainder: 0 };
+    const total = Math.max(0, Math.round(+lp[k].remainder || 0)) + Math.round(mins);
+    const squares = Math.floor(total / blockMin);
+    lp[k].remainder = total % blockMin;
+
+    return {
+      matched: true,
+      type: 'bank',
+      name: b.name || 'Banco de Horas',
+      accumulated: lp[k].remainder,
+      goalMin: blockMin,
+      habitCompleted: false,
+      bankSquaresEarned: squares,
+      linkProgress: lp,
+    };
+  }
+
+  return empty;
+}
+
 /* ----- Persistência do andamento (sessão + temporizadores) entre aberturas do app ----- */
 
 export const RUNTIME_KEY = 'habit-tracker.runtime.v1';
@@ -189,6 +264,7 @@ export function packRuntime(session, sessionElapsedSec, timerEntries, now = Date
           elapsedSec: Math.max(0, +sessionElapsedSec || 0),
           creditedMinInStep: session.creditedMinInStep || 0,
           wasRunning: !session.paused,
+          linkedTarget: session.linkedTarget || null,
         }
       : null,
     timers,
@@ -222,6 +298,10 @@ export function unpackRuntime(raw, timerDurations = {}) {
         elapsedSec: Math.max(0, Math.min(total, +s.elapsedSec || 0)),
         creditedMinInStep: Math.max(0, Math.min(step.minutes, Math.floor(+s.creditedMinInStep || 0))),
         wasRunning: !!s.wasRunning,
+        linkedTarget:
+          s.linkedTarget && s.linkedTarget.type && s.linkedTarget.id
+            ? { type: s.linkedTarget.type, id: String(s.linkedTarget.id) }
+            : null,
       };
     }
   }
@@ -376,9 +456,9 @@ export function justReachedGoal(before, after, goal) {
   return before < goal && after >= goal;
 }
 
-/** Duração padrão (em ms) da repetição do alarme sonoro e da exibição da notificação (5 segundos). */
-export const ALARM_DURATION_MS = 5000;
-export const ALARM_REPEAT_CYCLES = 5;
+/** Duração padrão (em ms) da repetição do alarme sonoro (4 bips / 4s) e da notificação (5s). */
+export const ALARM_DURATION_MS = 4000;
+export const ALARM_REPEAT_CYCLES = 4;
 export const NOTIFY_DURATION_MS = 5000;
 
 let sharedAudioCtx = null;
@@ -409,7 +489,7 @@ export function stopAlarmSound() {
 }
 
 /**
- * Toca um som de alarme usando Web Audio API, repetindo por 5 segundos como um alarme real.
+ * Toca um som de alarme usando Web Audio API, repetindo por 4 bips/ciclos como um alarme real.
  * Sem argumento toca o alarme configurado (respeitando "Silencioso").
  * Com `soundType` explícito é uma PRÉVIA: toca mesmo que o alarme salvo esteja silenciado,
  * para que o usuário possa ouvir antes de aplicar.
@@ -602,6 +682,19 @@ let tickInterval = null;
 let congratsPending = false;
 let editingTimerId = null;
 let expandedTimerId = null;
+let focusLinkHandlers = { onHabitComplete: null, onBankSquare: null };
+
+/**
+ * Registra callbacks para concluir automaticamente hábitos e quadradinhos do Banco de Horas
+ * quando o tempo cronometrado no Relógio de Foco atinge a meta (evita dependência circular).
+ * @param {{onHabitComplete?: Function, onBankSquare?: Function}} handlers
+ */
+export function setFocusLinkHandlers(handlers = {}) {
+  focusLinkHandlers = {
+    onHabitComplete: typeof handlers.onHabitComplete === 'function' ? handlers.onHabitComplete : null,
+    onBankSquare: typeof handlers.onBankSquare === 'function' ? handlers.onBankSquare : null,
+  };
+}
 
 /**
  * Estado em memória de cada temporizador:
@@ -626,14 +719,58 @@ function persistAndSyncFocus() {
  * Credita minutos de foco concluídos no dia de hoje e verifica se bateu a meta diária.
  * @param {number} mins
  */
-export function recordFocusMinutes(mins) {
+export function recordFocusMinutes(mins, targetOverride) {
   if (!(mins > 0)) return;
-  const k = keyOf(todayN());
+  const tN = todayN();
+  const k = keyOf(tN);
   state.focus.history = state.focus.history || {};
+  state.focus.linkProgress = state.focus.linkProgress || {};
   const before = state.focus.history[k] || 0;
   const after = Math.max(0, Math.round(before + mins));
   state.focus.history[k] = after;
+
+  const target =
+    targetOverride !== undefined
+      ? targetOverride
+      : activeSession && activeSession.linkedTarget
+        ? activeSession.linkedTarget
+        : state.focus.linkedTarget;
+
+  let linkRes = null;
+  if (target && target.type && target.id) {
+    linkRes = applyLinkedFocusMinutes(target, mins, {
+      habits: state.habits,
+      bank: state.rw && state.rw.bank,
+      linkProgress: state.focus.linkProgress,
+      todayKey: k,
+    });
+  }
+
   persistAndSyncFocus();
+
+  if (linkRes && linkRes.matched) {
+    if (linkRes.habitCompleted && focusLinkHandlers.onHabitComplete) {
+      const doneNow = focusLinkHandlers.onHabitComplete(target.id, tN);
+      if (doneNow) {
+        sendWindowsNotification(
+          '🎯 Hábito concluído pelo foco!',
+          `"${linkRes.name}" atingiu a meta de ${linkRes.goalMin} min hoje e foi marcado automaticamente.`
+        );
+      }
+    }
+    if (linkRes.bankSquaresEarned > 0 && focusLinkHandlers.onBankSquare) {
+      let awarded = 0;
+      for (let i = 0; i < linkRes.bankSquaresEarned; i++) {
+        if (focusLinkHandlers.onBankSquare(target.id)) awarded++;
+      }
+      if (awarded > 0) {
+        sendWindowsNotification(
+          '🏦 Banco de Horas creditado!',
+          `"${linkRes.name}" recebeu +${awarded} ${awarded === 1 ? 'quadradinho confirmado' : 'quadradinhos confirmados'} pelo seu tempo real de foco!`
+        );
+      }
+    }
+  }
 
   const goal = state.focus.dailyGoalMin || 240;
   if (justReachedGoal(before, after, goal)) {
@@ -867,6 +1004,7 @@ export function startFocusSession() {
     accumulatedSec: 0,
     creditedMinInStep: 0,
     lastResumeAt: Date.now(),
+    linkedTarget: f.linkedTarget && f.linkedTarget.type && f.linkedTarget.id ? { ...f.linkedTarget } : null,
   };
   ensureTickLoop();
   persistRuntime(true);
@@ -949,6 +1087,7 @@ function restoreRuntime() {
       creditedMinInStep: r.session.creditedMinInStep,
       lastResumeAt: Date.now(),
       restored: true,
+      linkedTarget: r.session.linkedTarget || null,
     };
     restored.push('sessão de concentração');
   }
@@ -1037,6 +1176,76 @@ function updateDailyProgressDOM() {
       congrats.classList.add('pop');
     }
   }
+  const linkPill = $('clk-session-link');
+  if (linkPill && activeSession && activeSession.linkedTarget) {
+    const info = describeLinkedTarget(activeSession.linkedTarget);
+    if (info) linkPill.textContent = `🔗 ${info}`;
+  }
+}
+
+function describeLinkedTarget(target) {
+  if (!target || !target.type || !target.id) return '';
+  const lp = state.focus.linkProgress || {};
+  const todayKey = keyOf(todayN());
+  if (target.type === 'habit') {
+    const h = (state.habits || []).find((x) => x.id === target.id);
+    if (!h || !(h.goalMin > 0)) return '';
+    const done = Math.max(0, Math.round(+(lp['habit:' + h.id] && lp['habit:' + h.id][todayKey]) || 0));
+    const ok = Array.isArray(h.dates) && h.dates.includes(todayKey);
+    return `${h.name} · ${done}/${h.goalMin} min${ok ? ' ✓' : ''}`;
+  }
+  if (target.type === 'bank') {
+    const b = ((state.rw && state.rw.bank) || []).find((x) => x.id === target.id);
+    if (!b) return '';
+    const blockMin = Math.max(15, Math.round((+b.hours || 1) * 60));
+    const rem = Math.max(0, Math.round(+(lp['bank:' + b.id] && lp['bank:' + b.id].remainder) || 0));
+    return `${b.name} · ${rem}/${blockMin} min (bloco)`;
+  }
+  return '';
+}
+
+function renderLinkSelectorHtml(f) {
+  const lp = f.linkProgress || {};
+  const todayKey = keyOf(todayN());
+  const timedHabits = (state.habits || []).filter((h) => h && +h.goalMin > 0);
+  const bankItems = (state.rw && Array.isArray(state.rw.bank) ? state.rw.bank : []);
+  const curVal =
+    f.linkedTarget && f.linkedTarget.type && f.linkedTarget.id
+      ? `${f.linkedTarget.type}:${f.linkedTarget.id}`
+      : '';
+
+  const habitOpts = timedHabits
+    .map((h) => {
+      const val = `habit:${h.id}`;
+      const done = Math.max(0, Math.round(+(lp[val] && lp[val][todayKey]) || 0));
+      const ok = Array.isArray(h.dates) && h.dates.includes(todayKey);
+      return `<option value="${esc(val)}" ${curVal === val ? 'selected' : ''}>${esc(h.name)} (${done}/${h.goalMin} min${ok ? ' · ✓' : ''})</option>`;
+    })
+    .join('');
+
+  const bankOpts = bankItems
+    .map((b) => {
+      const val = `bank:${b.id}`;
+      const blockMin = Math.max(15, Math.round((+b.hours || 1) * 60));
+      const rem = Math.max(0, Math.round(+(lp[val] && lp[val].remainder) || 0));
+      return `<option value="${esc(val)}" ${curVal === val ? 'selected' : ''}>${esc(b.name)} (${rem}/${blockMin} min · ${b.hours}h/bloco)</option>`;
+    })
+    .join('');
+
+  return `
+    <div class="focus-link-row">
+      <label for="clk-link-select">🔗 Vincular tempo a:</label>
+      <select id="clk-link-select" title="Os minutos desta sessão contarão exclusivamente para o item escolhido">
+        <option value="" ${!curVal ? 'selected' : ''}>Nenhum (foco livre)</option>
+        ${habitOpts ? `<optgroup label="Hábitos com meta de tempo">${habitOpts}</optgroup>` : ''}
+        ${bankOpts ? `<optgroup label="Banco de Horas">${bankOpts}</optgroup>` : ''}
+      </select>
+      ${
+        !timedHabits.length
+          ? '<small class="focus-link-hint">Defina uma meta em minutos ao criar/editar um hábito para vinculá-lo aqui.</small>'
+          : ''
+      }
+    </div>`;
 }
 
 function alarmLabelOf(focus) {
@@ -1152,6 +1361,8 @@ function renderLeftCardContent() {
           <span>Pular pausas</span>
         </label>
 
+        ${renderLinkSelectorHtml(f)}
+
         <div class="focus-sound-quick">
           <button type="button" class="alarm-open-btn" id="clk-alarm-btn" title="Escolher e testar o som do alarme">
             🔔 Alarme: <b>${alarmLabel}</b> <span aria-hidden="true">›</span>
@@ -1211,6 +1422,11 @@ function renderLeftCardContent() {
       <div class="phase-badge ${isBreak ? 'is-break' : ''}">
         ${isBreak ? '☕ ' : '🎯 '}${step.label}
       </div>
+      ${
+        activeSession.linkedTarget && describeLinkedTarget(activeSession.linkedTarget)
+          ? `<div class="session-link-pill" id="clk-session-link">🔗 ${esc(describeLinkedTarget(activeSession.linkedTarget))}</div>`
+          : ''
+      }
 
       <div class="timer-ring-wrap">
         <svg class="timer-ring-svg" viewBox="0 0 224 224">
@@ -1698,6 +1914,21 @@ function bindClockViewEvents() {
       state.focus.skipBreaks = skipChk.checked;
       persistAndSyncFocus();
       refreshSetupDOM();
+    };
+  }
+  const linkSelect = $('clk-link-select');
+  if (linkSelect) {
+    linkSelect.onchange = () => {
+      const v = linkSelect.value;
+      if (!v) {
+        state.focus.linkedTarget = null;
+      } else {
+        const sep = v.indexOf(':');
+        const type = v.slice(0, sep);
+        const id = v.slice(sep + 1);
+        state.focus.linkedTarget = (type === 'habit' || type === 'bank') && id ? { type, id } : null;
+      }
+      persistAndSyncFocus();
     };
   }
   if (alarmBtn) alarmBtn.onclick = openClockConfigModal;

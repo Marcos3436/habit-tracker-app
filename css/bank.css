@@ -313,6 +313,43 @@
   font-family: inherit;
 }
 
+.tank-debt-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--mute);
+}
+
+.tank-debt-row input {
+  width: 44px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  text-align: center;
+  font: 700 11.5px var(--font-sans);
+}
+
+.tank-debt-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  min-height: 14px;
+  line-height: 1.25;
+}
+
+.tank-debt-hint.warn {
+  color: var(--mute);
+}
+
+.tank-debt-hint.blocked {
+  color: var(--red);
+  font-weight: 700;
+}
+
 /* --- Responsivo (Banco de Horas & Tanque) --- */
 @media (max-width: 700px) {
   .br {

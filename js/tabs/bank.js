@@ -6,11 +6,14 @@
 import { $, ask, esc, uid } from '../core/dom.js';
 import {
   balance,
+  canSpendLeisure,
   CAP,
+  DEFAULT_MAX_DEBT_CREDITS,
   fH,
   fMin,
   MINS,
   persistRw,
+  pickDebtMotivationMessage,
   saveBank,
   state,
 } from '../core/state.js';
@@ -21,8 +24,10 @@ import {
   saveBankItemRemote,
   toggleBankSquareRemote,
 } from '../core/supabase.js';
+import { sendWindowsNotification, showInAppNotification } from './clock.js';
 
 let editingBankItem = null;
+let debtNotifSeed = 0;
 
 /**
  * Atualiza a visualização do Tanque de Lazer flutuante (#tank).
@@ -30,6 +35,12 @@ let editingBankItem = null;
 export function drawTank() {
   const b = balance();
   const neg = b < 0;
+  const maxDebt =
+    Number.isFinite(+state.rw.maxDebtCredits) && +state.rw.maxDebtCredits >= 0
+      ? +state.rw.maxDebtCredits
+      : DEFAULT_MAX_DEBT_CREDITS;
+  const atLimit = b <= -maxDebt + 1e-9 && maxDebt >= 0 && b <= 0;
+
   $('lq').style.height = Math.min(100, (Math.abs(b) / CAP) * 100) + '%';
   document.querySelector('.tk').classList.toggle('neg', neg);
   $('tkc').textContent = (Math.round(b * 100) / 100).toLocaleString('pt-BR', {
@@ -40,6 +51,25 @@ export function drawTank() {
   $('tkcw').dataset.tip = neg
     ? `Faltam ${fMin(mn)} para o tanque ficar verde`
     : `Lazer disponível: ${fMin(mn)}`;
+
+  const maxEl = $('tkmax');
+  if (maxEl && document.activeElement !== maxEl) {
+    maxEl.value = String(maxDebt);
+  }
+  const hintEl = $('tkhint');
+  if (hintEl) {
+    if (atLimit && neg) {
+      hintEl.textContent = '🛡️ Limite atingido — recupere no foco!';
+      hintEl.className = 'tank-debt-hint blocked';
+    } else if (neg) {
+      const left = Math.max(0, Math.round((maxDebt + b) * 100) / 100);
+      hintEl.textContent = `Margem restante: ${left.toLocaleString('pt-BR')} cr`;
+      hintEl.className = 'tank-debt-hint warn';
+    } else {
+      hintEl.textContent = '';
+      hintEl.className = 'tank-debt-hint';
+    }
+  }
 }
 
 function saveRw() {
@@ -77,6 +107,36 @@ export function addHours(delta) {
   state.rw.hours = Math.max(0, Math.round((state.rw.hours + delta) * 100) / 100);
   saveRw();
   triggerTankBump(before);
+}
+
+/**
+ * Confirma automaticamente o próximo quadradinho livre de uma atividade do Banco de Horas
+ * (usado pelo vínculo com o Relógio de Foco ao completar o bloco de horas da atividade).
+ * @param {string} itemId
+ * @returns {{completed: boolean, idx: number, itemName?: string, hours?: number}}
+ */
+export function completeNextBankSquare(itemId) {
+  const b = state.bank.find((x) => x.id === itemId);
+  if (!b) return { completed: false, idx: -1 };
+  b.done = Array.isArray(b.done) ? b.done : [];
+  b.half = Array.isArray(b.half) ? b.half : [];
+
+  let nextIdx = -1;
+  for (let i = 0; i < b.size; i++) {
+    if (!b.done.includes(i)) {
+      nextIdx = i;
+      break;
+    }
+  }
+  if (nextIdx < 0) return { completed: false, idx: -1 };
+
+  b.half = b.half.filter((x) => x !== nextIdx);
+  b.done.push(nextIdx);
+  saveBank();
+  addHours(b.hours);
+  if (state.activeTab === 'bank') drawBank();
+  toggleBankSquareRemote(b.id, nextIdx, false);
+  return { completed: true, idx: nextIdx, itemName: b.name, hours: b.hours };
 }
 
 /**
@@ -233,9 +293,32 @@ function consumeLeisure() {
   }
   const m = Math.round($('lzu').value === 'h' ? v * 60 : v);
   if (m <= 0) return;
+
+  const curBal = balance();
+  const maxDebt =
+    Number.isFinite(+state.rw.maxDebtCredits) && +state.rw.maxDebtCredits >= 0
+      ? +state.rw.maxDebtCredits
+      : DEFAULT_MAX_DEBT_CREDITS;
+  const check = canSpendLeisure(curBal, m, maxDebt);
+
+  if (!check.allowed) {
+    const note = pickDebtMotivationMessage(curBal, maxDebt, true, debtNotifSeed++);
+    sendWindowsNotification(note.title, note.body, 5000);
+    $('lzv').value = '';
+    return;
+  }
+
   state.rw.spentMin += m;
   saveRw();
   $('lzv').value = '';
+
+  const after = balance();
+  if (after < 0) {
+    const note = pickDebtMotivationMessage(after, maxDebt, false, debtNotifSeed++);
+    if (maxDebt === 0 || -after >= maxDebt * 0.5 || curBal >= 0) {
+      showInAppNotification(note.title, note.body, 5000);
+    }
+  }
 }
 
 /**
@@ -306,6 +389,17 @@ export function initBankTab() {
     if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
     if (e.key === 'Enter') consumeLeisure();
   };
+
+  const maxEl = $('tkmax');
+  if (maxEl) {
+    maxEl.onchange = () => {
+      const raw = parseFloat(maxEl.value);
+      const val = Number.isFinite(raw) && raw >= 0 ? Math.min(100, Math.round(raw * 10) / 10) : DEFAULT_MAX_DEBT_CREDITS;
+      state.rw.maxDebtCredits = val;
+      maxEl.value = String(val);
+      saveRw();
+    };
+  }
 
   drawTank();
 }

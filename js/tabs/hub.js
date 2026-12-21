@@ -7,6 +7,7 @@
 import { $, ask, esc } from '../core/dom.js';
 import { saveHub, state } from '../core/state.js';
 import { drawClock, updateFloatingTimer } from './clock.js';
+import { EXPENSES_MODULE } from './expenses.js';
 import { EXTRA_MODULES, initHubModules, normalizeHubState, setModulesRerenderHook } from './modules.js';
 
 const HUB_CLOCK_SVG =
@@ -24,9 +25,31 @@ export const HUB_MODULES = [
     mount: () => drawClock(),
   },
   ...EXTRA_MODULES,
+  EXPENSES_MODULE,
 ];
 
 export const HUB_MODULE_IDS = HUB_MODULES.map((m) => m.id);
+
+let hubDragState = null;
+let hubDragJustEndedAt = 0;
+
+/**
+ * Aplica uma nova ordem aos módulos ativos, preservando apenas ids válidos e existentes.
+ * @param {string[]} enabled Lista atual de módulos ativos
+ * @param {string[]} orderedIds Nova ordem desejada
+ * @returns {string[]}
+ */
+export function reorderHubModules(enabled, orderedIds) {
+  const current = Array.isArray(enabled) ? enabled : [];
+  const next = [];
+  for (const id of Array.isArray(orderedIds) ? orderedIds : []) {
+    if (current.includes(id) && !next.includes(id)) next.push(id);
+  }
+  for (const id of current) {
+    if (!next.includes(id)) next.push(id);
+  }
+  return next;
+}
 
 function sanitizeHub() {
   const n = normalizeHubState(state.hub, HUB_MODULE_IDS);
@@ -36,20 +59,24 @@ function sanitizeHub() {
 
 function renderHubSidebar() {
   const h = state.hub;
+  const canDrag = h.enabled.length > 1;
   const items = h.enabled
     .map((id) => HUB_MODULES.find((m) => m.id === id))
     .filter(Boolean)
     .map(
-      (m) => `<button type="button" class="clock-nav-item ${h.active === m.id ? 'active' : ''}" id="hub-nav-${esc(m.id)}" data-hub="${esc(m.id)}">
-        ${m.icon}<span>${esc(m.name)}</span>
-      </button>`
+      (m) => `<div class="hub-nav-row ${h.active === m.id ? 'active' : ''}" data-hub-row="${esc(m.id)}">
+        ${canDrag ? '<b class="hub-grip" title="Arraste para reordenar" aria-hidden="true">⋮⋮</b>' : ''}
+        <button type="button" class="clock-nav-item ${h.active === m.id ? 'active' : ''}" id="hub-nav-${esc(m.id)}" data-hub="${esc(m.id)}">
+          ${m.icon}<span>${esc(m.name)}</span>
+        </button>
+      </div>`
     )
     .join('');
 
   return `
     <aside class="clock-sidebar" aria-label="Módulos do Rabitures">
       <div class="clock-sidebar-brand">${HUB_GRID_SVG}<span>Rabitures</span></div>
-      ${items}
+      <div class="hub-nav-list" id="hub-nav-list">${items}</div>
       <div class="hub-sidebar-sep"></div>
       <button type="button" class="clock-nav-item ${h.active === 'catalog' ? 'active' : ''}" id="hub-nav-catalog" data-hub="catalog">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -62,7 +89,10 @@ function renderCatalog(host) {
   const h = state.hub;
   const cards = HUB_MODULES.map((m) => {
     const on = h.enabled.includes(m.id);
-    const stored = Array.isArray(h.data[m.id]) && h.data[m.id].length > 0;
+    const rawMod = h.data[m.id];
+    const stored =
+      (Array.isArray(rawMod) && rawMod.length > 0) ||
+      (rawMod && typeof rawMod === 'object' && Array.isArray(rawMod.entries) && rawMod.entries.length > 0);
     return `<article class="hub-card hub-mod ${on ? 'is-on' : ''}" data-mod="${esc(m.id)}">
       <div class="hub-mod-icon">${m.icon}</div>
       <div class="hub-mod-body">
@@ -131,13 +161,28 @@ export function drawHub() {
   if (!root) return;
   sanitizeHub();
   root.innerHTML = `<div class="clock-shell hub-shell">${renderHubSidebar()}<div class="clock-content" id="hub-content"></div></div>`;
-  root.querySelector('.clock-sidebar').onclick = (e) => {
+  const sidebar = root.querySelector('.clock-sidebar');
+  sidebar.onclick = (e) => {
+    if (Date.now() - hubDragJustEndedAt < 180) return;
+    if (e.target.closest('.hub-grip')) return;
     const b = e.target.closest('[data-hub]');
     if (!b) return;
     state.hub.active = b.dataset.hub;
     saveHub();
     drawHub();
   };
+  sidebar.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest('.hub-grip');
+    if (!g) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const row = g.closest('.hub-nav-row');
+    const list = $('hub-nav-list');
+    if (!row || !list) return;
+    hubDragState = { row, list, y: e.clientY };
+    row.classList.add('lift');
+    document.body.classList.add('dragging');
+  });
   mountActive();
 }
 
@@ -149,11 +194,56 @@ export function refreshHub() {
   if (state.hub.active === 'clock') drawClock();
 }
 
-/** Inicializa o hub (lembretes em segundo plano e redesenho de módulos). */
+/** Inicializa o hub (lembretes em segundo plano, drag-and-drop e redesenho de módulos). */
 export function initHub() {
   sanitizeHub();
   setModulesRerenderHook((id) => {
     if (state.activeTab === 'clock' && state.hub.active === id) mountActive();
   });
+
+  addEventListener('pointermove', (e) => {
+    if (!hubDragState) return;
+    const r = hubDragState.row;
+    r.style.transform = `translateY(${e.clientY - hubDragState.y}px)`;
+    const b = r.getBoundingClientRect();
+    const c = b.top + b.height / 2;
+    const p = r.previousElementSibling;
+    const n = r.nextElementSibling;
+
+    if (
+      p &&
+      p.classList.contains('hub-nav-row') &&
+      c < p.getBoundingClientRect().top + p.offsetHeight / 2
+    ) {
+      const h = p.offsetHeight;
+      r.parentNode.insertBefore(r, p);
+      hubDragState.y -= h;
+    } else if (
+      n &&
+      n.classList.contains('hub-nav-row') &&
+      c > n.getBoundingClientRect().top + n.offsetHeight / 2
+    ) {
+      const h = n.offsetHeight;
+      r.parentNode.insertBefore(n, r);
+      hubDragState.y += h;
+    }
+    r.style.transform = `translateY(${e.clientY - hubDragState.y}px)`;
+  });
+
+  function endHubDrag() {
+    if (!hubDragState) return;
+    const { list } = hubDragState;
+    const ids = [...list.querySelectorAll('.hub-nav-row')].map((x) => x.dataset.hubRow);
+    state.hub.enabled = reorderHubModules(state.hub.enabled, ids);
+    hubDragState = null;
+    hubDragJustEndedAt = Date.now();
+    document.body.classList.remove('dragging');
+    saveHub();
+    drawHub();
+  }
+
+  addEventListener('pointerup', endHubDrag);
+  addEventListener('pointercancel', endHubDrag);
+
   initHubModules();
 }

@@ -330,6 +330,17 @@ dialog p {
   background: var(--red);
 }
 
+.leg-bar.paused {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--ring-soft),
+    var(--ring-soft) 3px,
+    transparent 3px,
+    transparent 6px
+  );
+  border: 1px dashed var(--brand-border);
+}
+
 .rpt-overall-pill {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -465,6 +476,17 @@ dialog p {
 
 .rpt-d.x i {
   background: var(--red);
+}
+
+.rpt-d.paused i {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--ring-soft),
+    var(--ring-soft) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  border: 1px dashed var(--brand-border);
 }
 
 .rpt-pct {

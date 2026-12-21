@@ -3,7 +3,7 @@
  * persistência em LocalStorage, cálculo de ofensivas (streaks) e regras de negócio do Tanque de Lazer.
  */
 
-import { keyOf, parseKey, todayN } from './dates.js';
+import { DAY, keyOf, parseKey, todayN } from './dates.js';
 import { uid } from './dom.js';
 
 const KEY = 'habit-tracker.v1';
@@ -12,6 +12,7 @@ const BK = 'habit-tracker.bank.v1';
 const RK = 'habit-tracker.reward.v1';
 const FK = 'habit-tracker.focus.v1';
 const HK = 'habit-tracker.hub.v1';
+const MK = 'habit-tracker.meta.v1';
 
 /* Constantes de Recompensa (Tanque de Lazer):
  * 0,5h de estudo = 1 crédito = 20 min de lazer
@@ -22,6 +23,12 @@ export const PER = 0.5;
 export const MINS = 20;
 export const HABCREDIT = 0.5;
 export const HABMIN = MINS * HABCREDIT;
+/** Janela máxima (em dias passados) permitida para marcar/desmarcar um hábito. */
+export const HABIT_EDIT_WINDOW_DAYS = 2;
+/** Prazo (em dias) após a confirmação de um hábito concluído a partir do qual não pode mais ser desmarcado. */
+export const HABIT_REGRET_LOCK_DAYS = 2;
+/** Limite padrão de dívida máxima no Tanque de Lazer (em créditos positivos: 5 => teto de -5 créditos). */
+export const DEFAULT_MAX_DEBT_CREDITS = 5;
 
 /**
  * Gera dados iniciais de demonstração quando o app é aberto pela primeira vez.
@@ -64,6 +71,10 @@ if (!loadedHabits) {
 loadedHabits.forEach((h) => {
   h.dates = h.dates || [];
   h.fails = h.fails || [];
+  h.pauses = Array.isArray(h.pauses) ? h.pauses : [];
+  h.confirmedAt = h.confirmedAt && typeof h.confirmedAt === 'object' ? h.confirmedAt : {};
+  h.goalMin = Math.max(0, Math.round(+h.goalMin || 0));
+  if (typeof h.createdAt !== 'string') h.createdAt = null;
 });
 
 let loadedBank = [];
@@ -75,7 +86,7 @@ loadedBank.forEach((b) => {
   b.half = b.half || [];
 });
 
-let loadedRw = { hours: 0, spentMin: 0, habitMin: 0, at: 0 };
+let loadedRw = { hours: 0, spentMin: 0, habitMin: 0, maxDebtCredits: DEFAULT_MAX_DEBT_CREDITS, at: 0 };
 let rwSaved = false;
 try {
   const j = JSON.parse(localStorage.getItem(RK));
@@ -84,6 +95,11 @@ try {
     rwSaved = true;
   }
 } catch (_) {}
+if (!Number.isFinite(+loadedRw.maxDebtCredits) || +loadedRw.maxDebtCredits < 0) {
+  loadedRw.maxDebtCredits = DEFAULT_MAX_DEBT_CREDITS;
+} else {
+  loadedRw.maxDebtCredits = Math.min(100, Math.round(+loadedRw.maxDebtCredits * 10) / 10);
+}
 
 // Migração de formato legado (créditos usados -> minutos)
 if (loadedRw.spent !== undefined) {
@@ -125,6 +141,8 @@ let loadedFocus = {
   history: {},
   timers: DEFAULT_TIMERS.map((t) => ({ ...t })),
   subtab: 'focus',
+  linkedTarget: null,
+  linkProgress: {},
   at: 0,
 };
 try {
@@ -147,6 +165,18 @@ try {
         }));
     }
     if (loadedFocus.subtab !== 'timer') loadedFocus.subtab = 'focus';
+    loadedFocus.linkProgress =
+      loadedFocus.linkProgress && typeof loadedFocus.linkProgress === 'object'
+        ? loadedFocus.linkProgress
+        : {};
+    if (
+      !loadedFocus.linkedTarget ||
+      typeof loadedFocus.linkedTarget !== 'object' ||
+      !['habit', 'bank'].includes(loadedFocus.linkedTarget.type) ||
+      !loadedFocus.linkedTarget.id
+    ) {
+      loadedFocus.linkedTarget = null;
+    }
   }
 } catch (_) {}
 
@@ -165,6 +195,24 @@ try {
   }
 } catch (_) {}
 
+/* Metadados de regras locais (ex.: data de ativação do fechamento automático de dias em branco). */
+let loadedMeta = { autoCloseSince: keyOf(todayN()) };
+let metaExisted = false;
+try {
+  const mm = JSON.parse(localStorage.getItem(MK));
+  if (mm && typeof mm === 'object') {
+    if (typeof mm.autoCloseSince === 'string' && Number.isFinite(parseKey(mm.autoCloseSince))) {
+      loadedMeta.autoCloseSince = mm.autoCloseSince;
+      metaExisted = true;
+    }
+  }
+} catch (_) {}
+if (!metaExisted) {
+  try {
+    localStorage.setItem(MK, JSON.stringify(loadedMeta));
+  } catch (_) {}
+}
+
 /**
  * Estado reativo compartilhado entre os módulos.
  */
@@ -175,6 +223,7 @@ export const state = {
   rw: loadedRw,
   focus: loadedFocus,
   hub: loadedHub,
+  meta: loadedMeta,
   activeTab: 'habits',
   view: {
     y: now.getFullYear(),
@@ -247,25 +296,299 @@ export function saveHub() {
 }
 
 /**
+ * Verifica se um dia pode ser marcado/desmarcado pelo usuário.
+ * Bloqueia dias futuros e dias com mais de `maxPastDays` dias passados (padrão: 2 dias).
+ * @param {number} dayInt Índice inteiro UTC do dia
+ * @param {number} [todayInt=todayN()] Índice inteiro UTC de hoje
+ * @param {number} [maxPastDays=HABIT_EDIT_WINDOW_DAYS]
+ * @returns {boolean}
+ */
+export function isHabitDayEditable(
+  dayInt,
+  todayInt = todayN(),
+  maxPastDays = HABIT_EDIT_WINDOW_DAYS
+) {
+  return dayInt <= todayInt && dayInt >= todayInt - maxPastDays;
+}
+
+/**
+ * Trava de "Arrependimento" (nativa): impede desmarcar um hábito já concluído (✓) após
+ * 2 dias da confirmação (ou caso o dia já esteja fora da janela de edição de 2 dias).
+ * @param {{dates?: string[], confirmedAt?: Record<string, number>}} habit
+ * @param {number} dayInt Índice inteiro UTC do dia
+ * @param {number} [nowMs=Date.now()]
+ * @param {number} [todayInt=todayN()]
+ * @returns {boolean}
+ */
+export function isHabitCompletionLocked(
+  habit,
+  dayInt,
+  nowMs = Date.now(),
+  todayInt = todayN()
+) {
+  if (!habit) return false;
+  const k = keyOf(dayInt);
+  if (!Array.isArray(habit.dates) || !habit.dates.includes(k)) return false;
+  if (dayInt < todayInt - HABIT_REGRET_LOCK_DAYS) return true;
+  const ts = habit.confirmedAt && +habit.confirmedAt[k];
+  if (Number.isFinite(ts) && ts > 0 && nowMs - ts >= HABIT_REGRET_LOCK_DAYS * DAY) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Fechamento automático de dias em branco fora da janela de 2 dias passados.
+ * Percorre apenas de `sinceKey` (e da data de criação de cada hábito) em diante,
+ * marcando como falha (✕) dias que ficaram sem ✓, sem ✕ e sem pausa.
+ * Não altera histórico anterior à ativação da regra.
+ * @param {Array<{id: string, dates?: string[], fails?: string[], pauses?: Array<any>, createdAt?: string|null}>} habits
+ * @param {string} sinceKey Data 'YYYY-MM-DD' de ativação da regra
+ * @param {number} [todayInt=todayN()]
+ * @param {number} [maxPastDays=HABIT_EDIT_WINDOW_DAYS]
+ * @returns {Array<{habitId: string, key: string}>} Marcações de falha criadas automaticamente
+ */
+export function autoCloseBlankHabitDays(
+  habits,
+  sinceKey,
+  todayInt = todayN(),
+  maxPastDays = HABIT_EDIT_WINDOW_DAYS
+) {
+  const list = Array.isArray(habits) ? habits : [];
+  const sinceN = parseKey(sinceKey);
+  const cutoff = todayInt - maxPastDays - 1; // último dia que já saiu da janela editável
+  if (!Number.isFinite(sinceN) || cutoff < sinceN) return [];
+
+  const added = [];
+  for (const h of list) {
+    if (!h) continue;
+    h.dates = Array.isArray(h.dates) ? h.dates : [];
+    h.fails = Array.isArray(h.fails) ? h.fails : [];
+    const createdN = h.createdAt ? parseKey(h.createdAt) : NaN;
+    const startN = Number.isFinite(createdN) ? Math.max(sinceN, createdN) : sinceN;
+    if (cutoff < startN) continue;
+
+    const doneSet = new Set(h.dates);
+    const failSet = new Set(h.fails);
+    for (let n = startN; n <= cutoff; n++) {
+      const k = keyOf(n);
+      if (doneSet.has(k) || failSet.has(k) || isHabitPausedOnDay(h, n)) continue;
+      h.fails.push(k);
+      failSet.add(k);
+      added.push({ habitId: h.id, key: k });
+    }
+  }
+  return added;
+}
+
+/**
+ * Verifica se o consumo de lazer respeita o teto configurável de dívida no Tanque de Lazer.
+ * @param {number} currentBalanceCredits Saldo atual em créditos
+ * @param {number} spendMin Minutos de lazer que o usuário quer gastar
+ * @param {number} [maxDebtCredits=DEFAULT_MAX_DEBT_CREDITS] Limite máximo de dívida (ex.: 5 => até -5 créditos)
+ * @returns {{allowed: boolean, afterBalance: number, maxDebt: number, deficitCredits: number}}
+ */
+export function canSpendLeisure(
+  currentBalanceCredits,
+  spendMin,
+  maxDebtCredits = DEFAULT_MAX_DEBT_CREDITS
+) {
+  const maxDebt = Math.max(0, Number.isFinite(+maxDebtCredits) ? +maxDebtCredits : DEFAULT_MAX_DEBT_CREDITS);
+  const deltaCredits = Math.max(0, +spendMin || 0) / MINS;
+  const afterBalance = currentBalanceCredits - deltaCredits;
+  const allowed = afterBalance >= -maxDebt - 1e-9;
+  return {
+    allowed,
+    afterBalance,
+    maxDebt,
+    deficitCredits: Math.max(0, -afterBalance),
+  };
+}
+
+const DEBT_BLOCK_MSGS = [
+  'Respeitar seus limites é parte da disciplina. Faça uma sessão de foco ou conclua um hábito para recuperar o verde — você consegue!',
+  'Seu tanque chegou ao limite de proteção para você não desanimar. Um bloco de estudo ou um hábito concluído já começa a virar o jogo!',
+  'Pausa no lazer para proteger sua jornada: cada pequeno avanço no foco traz seu tanque de volta ao positivo. Vamos nessa!',
+];
+
+const DEBT_WARN_MSGS = [
+  'Seu tanque entrou no vermelho, mas ainda está fácil de recuperar. Um hábito ou 30 min de foco já diminuem bem a dívida!',
+  'Lembrete amigo: manter a dívida pequena torna muito mais leve voltar ao verde. Que tal uma sessão rápida de concentração?',
+  'Resiliência acima de culpa: anote o descanso, respire fundo e retome o ritmo no próximo bloco de estudo!',
+];
+
+/**
+ * Gera uma notificação personalizada de motivação e resiliência quando o Tanque está negativo.
+ * @param {number} balanceCredits Saldo atual (ou projetado) em créditos
+ * @param {number} maxDebtCredits Teto de dívida configurado
+ * @param {boolean} [blocked=false] Se o gasto foi bloqueado pelo teto
+ * @param {number} [seed=0] Índice determinístico opcional para escolha da mensagem
+ * @returns {{title: string, body: string}}
+ */
+export function pickDebtMotivationMessage(balanceCredits, maxDebtCredits, blocked = false, seed = 0) {
+  const maxDebt = Math.max(0, +maxDebtCredits || 0);
+  const pool = blocked ? DEBT_BLOCK_MSGS : DEBT_WARN_MSGS;
+  const msg = pool[Math.abs(Math.floor(seed)) % pool.length];
+  const limTxt = maxDebt === 0 ? '0 créditos' : `-${maxDebt.toLocaleString('pt-BR')} créditos`;
+  const balTxt = (Math.round(balanceCredits * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  if (blocked) {
+    return {
+      title: `🛡️ Limite de dívida atingido (${limTxt})`,
+      body: `Saldo atual: ${balTxt} cr. ${msg}`,
+    };
+  }
+  return {
+    title: '🌱 Tanque de lazer no vermelho — hora de virar o jogo!',
+    body: `Saldo atual: ${balTxt} cr (limite ${limTxt}). ${msg}`,
+  };
+}
+
+/**
+ * Verifica se um hábito está em período de pausa (férias/descanso) em um dia específico.
+ * @param {{pauses?: Array<{from: string, to?: string|null}>}} habit
+ * @param {number} dayInt Índice inteiro UTC do dia
+ * @returns {boolean}
+ */
+export function isHabitPausedOnDay(habit, dayInt) {
+  const pauses = habit && Array.isArray(habit.pauses) ? habit.pauses : [];
+  for (const p of pauses) {
+    if (!p || !p.from) continue;
+    const fromN = parseKey(p.from);
+    if (!Number.isFinite(fromN)) continue;
+    if (dayInt < fromN) continue;
+    if (!p.to) return true;
+    const toN = parseKey(p.to);
+    if (Number.isFinite(toN) && dayInt <= toN) return true;
+  }
+  return false;
+}
+
+/**
+ * Indica se o hábito está pausado hoje.
+ * @param {{pauses?: Array<{from: string, to?: string|null}>}} habit
+ * @param {number} [todayInt=todayN()]
+ * @returns {boolean}
+ */
+export function isHabitCurrentlyPaused(habit, todayInt = todayN()) {
+  return isHabitPausedOnDay(habit, todayInt);
+}
+
+/**
+ * Retorna a data de retorno programada (YYYY-MM-DD) caso o hábito esteja pausado com data limite.
+ * @param {{pauses?: Array<{from: string, to?: string|null}>}} habit
+ * @param {number} [todayInt=todayN()]
+ * @returns {string|null}
+ */
+export function getActivePauseUntil(habit, todayInt = todayN()) {
+  const pauses = habit && Array.isArray(habit.pauses) ? habit.pauses : [];
+  for (const p of pauses) {
+    if (!p || !p.from) continue;
+    const fromN = parseKey(p.from);
+    if (!Number.isFinite(fromN) || todayInt < fromN) continue;
+    if (!p.to) return null;
+    const toN = parseKey(p.to);
+    if (Number.isFinite(toN) && todayInt <= toN) return p.to;
+  }
+  return null;
+}
+
+/**
+ * Pausa um hábito a partir de hoje (por tempo indeterminado ou até `untilKey`), preservando a ofensiva.
+ * @param {{pauses?: Array<{from: string, to?: string|null}>}} habit
+ * @param {string|null} [untilKey=null] Data final 'YYYY-MM-DD' opcional (inclusiva)
+ * @param {number} [todayInt=todayN()]
+ */
+export function pauseHabit(habit, untilKey = null, todayInt = todayN()) {
+  if (!habit) return;
+  habit.pauses = Array.isArray(habit.pauses) ? habit.pauses : [];
+  const todayKey = keyOf(todayInt);
+  const cleanUntil =
+    untilKey && Number.isFinite(parseKey(untilKey)) && parseKey(untilKey) >= todayInt
+      ? untilKey
+      : null;
+
+  // Atualiza período ativo existente se já houver um cobrindo hoje
+  for (const p of habit.pauses) {
+    if (!p || !p.from) continue;
+    const fromN = parseKey(p.from);
+    const toN = p.to ? parseKey(p.to) : null;
+    if (Number.isFinite(fromN) && todayInt >= fromN && (toN === null || todayInt <= toN)) {
+      p.to = cleanUntil;
+      return;
+    }
+  }
+  habit.pauses.push({ from: todayKey, to: cleanUntil });
+}
+
+/**
+ * Retoma um hábito pausado, liberando o dia de hoje para novas marcações e preservando os dias pausados anteriores.
+ * @param {{pauses?: Array<{from: string, to?: string|null}>}} habit
+ * @param {number} [todayInt=todayN()]
+ */
+export function resumeHabit(habit, todayInt = todayN()) {
+  if (!habit || !Array.isArray(habit.pauses)) return;
+  const yesterdayKey = keyOf(todayInt - 1);
+  const next = [];
+  for (const p of habit.pauses) {
+    if (!p || !p.from) continue;
+    const fromN = parseKey(p.from);
+    if (!Number.isFinite(fromN)) continue;
+    if (fromN >= todayInt) continue; // Pausa iniciada hoje ou futura: descarta sem deixar resíduo
+    const toN = p.to ? parseKey(p.to) : null;
+    if (toN === null || toN >= todayInt) {
+      next.push({ from: p.from, to: yesterdayKey });
+    } else {
+      next.push(p);
+    }
+  }
+  habit.pauses = next;
+}
+
+/**
  * Calcula estatísticas de ofensiva (streak atual, melhor ofensiva e total) de um hábito.
- * @param {{dates: string[]}} h
+ * Dias em pausa atuam como ponte: não somam na ofensiva, mas também não a quebram.
+ * @param {{dates: string[], pauses?: Array<{from: string, to?: string|null}>}} h
+ * @param {number} [todayInt=todayN()]
  * @returns {{cur: number, best: number, total: number}}
  */
-export function stats(h) {
-  const set = new Set(h.dates);
-  let n = todayN();
+export function stats(h, todayInt = todayN()) {
+  const set = new Set(h.dates || []);
+  const nums = [...set].map(parseKey).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!nums.length) return { cur: 0, best: 0, total: 0 };
+
+  const minDate = nums[0];
+  let n = todayInt;
   let cur = 0;
   if (!set.has(keyOf(n))) n--; // Hoje ainda pode ser marcado sem quebrar a ofensiva de ontem
-  while (set.has(keyOf(n))) {
-    cur++;
-    n--;
+  while (n >= minDate) {
+    if (set.has(keyOf(n))) {
+      cur++;
+      n--;
+    } else if (isHabitPausedOnDay(h, n)) {
+      n--;
+    } else {
+      break;
+    }
   }
-  const nums = [...set].map(parseKey).sort((a, b) => a - b);
+
   let best = 0;
   let run = 0;
   let p = null;
   for (const x of nums) {
-    run = p !== null && x === p + 1 ? run + 1 : 1;
+    if (p === null) {
+      run = 1;
+    } else if (x === p + 1) {
+      run++;
+    } else {
+      let bridged = true;
+      for (let d = p + 1; d < x; d++) {
+        if (!isHabitPausedOnDay(h, d)) {
+          bridged = false;
+          break;
+        }
+      }
+      run = bridged ? run + 1 : 1;
+    }
     best = Math.max(best, run);
     p = x;
   }

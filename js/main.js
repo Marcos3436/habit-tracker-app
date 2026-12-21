@@ -8,11 +8,11 @@ import { $, initTheme, initTooltips } from './core/dom.js';
 import { runHealthCheck } from './core/health.js';
 import { state, subscribeUI } from './core/state.js';
 import { initSupabaseModal, sync } from './core/supabase.js';
-import { drawBank, drawTank, initBankTab } from './tabs/bank.js';
-import { initClockTab, updateFloatingTimer } from './tabs/clock.js';
+import { completeNextBankSquare, drawBank, drawTank, initBankTab } from './tabs/bank.js';
+import { initClockTab, setFocusLinkHandlers, updateFloatingTimer } from './tabs/clock.js';
 import { drawHub, initHub, refreshHub } from './tabs/hub.js';
 import { drawDash } from './tabs/dashboard.js';
-import { goToday, initHabitsTab, renderHabits } from './tabs/habits.js';
+import { completeHabitFromFocus, goToday, initHabitsTab, renderHabits, runAutoCloseBlankDays } from './tabs/habits.js';
 import { initReportsModal } from './tabs/reports.js';
 
 /**
@@ -67,11 +67,16 @@ function initApp() {
   initHabitsTab();
   initBankTab();
   initClockTab();
+  setFocusLinkHandlers({
+    onHabitComplete: (habitId, dayInt) => completeHabitFromFocus(habitId, dayInt),
+    onBankSquare: (itemId) => completeNextBankSquare(itemId),
+  });
   initHub();
   initReportsModal();
   initSupabaseModal();
 
-  // Posiciona na semana de hoje e sincroniza com o Supabase
+  // Fecha automaticamente dias em branco fora da janela de 2 dias e posiciona na semana atual
+  runAutoCloseBlankDays(true);
   goToday();
   sync();
 

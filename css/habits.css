@@ -173,12 +173,105 @@ body.dragging {
   font-weight: 800;
 }
 
-.d.fut {
+.h.is-paused {
+  background: var(--brand-soft);
+}
+
+.h.is-paused .nm span {
+  color: var(--mute);
+}
+
+.nm .goal-chip {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  white-space: nowrap;
+}
+
+:root[data-theme="dark"] .nm .goal-chip {
+  color: var(--mint);
+}
+
+.nm .pause-pill {
+  opacity: 1 !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--ring-soft);
+  border: 1px solid var(--brand-border);
+  color: var(--ring);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: filter 0.14s;
+}
+
+.nm .pause-pill:hover {
+  filter: brightness(0.94);
+}
+
+.d.fut,
+.d.locked {
   cursor: default;
 }
 
-.d.fut:hover i {
+.d.locked {
+  cursor: not-allowed;
+}
+
+.d.fut:hover i,
+.d.locked:hover i {
   background: transparent;
+}
+
+.d.locked.on:hover i {
+  background: var(--green);
+}
+
+.d.locked.x:hover i {
+  background: var(--red);
+}
+
+.d.locked:not(.on):not(.x):not(.paused) i {
+  opacity: 0.45;
+}
+
+.d.paused {
+  cursor: default;
+}
+
+.d.paused i {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--ring-soft),
+    var(--ring-soft) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  border: 1px dashed var(--brand-border);
+}
+
+.d.paused:hover i {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--ring-soft),
+    var(--ring-soft) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+}
+
+.fire.is-paused {
+  filter: none;
+  opacity: 0.95;
+  background: var(--ring-soft);
 }
 
 /* --- Coluna de Ofensiva (Streak 🔥) --- */
@@ -307,6 +400,13 @@ body.dragging {
 .dot.x {
   background: var(--red-soft);
   color: var(--red);
+  font-weight: 700;
+}
+
+.dot.paused {
+  background: var(--ring-soft);
+  color: var(--ring);
+  border: 1px dashed var(--brand-border);
   font-weight: 700;
 }
 
