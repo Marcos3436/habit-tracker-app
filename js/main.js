@@ -9,7 +9,7 @@ import { runHealthCheck } from './core/health.js';
 import { state, subscribeUI } from './core/state.js';
 import { initSupabaseModal, sync } from './core/supabase.js';
 import { completeNextBankSquare, drawBank, drawTank, initBankTab } from './tabs/bank.js';
-import { initClockTab, setFocusLinkHandlers, updateFloatingTimer } from './tabs/clock.js';
+import { initClockTab, openClockConfigModal, setFocusLinkHandlers, updateFloatingTimer } from './tabs/clock.js';
 import { drawHub, initHub, refreshHub } from './tabs/hub.js';
 import { drawDash } from './tabs/dashboard.js';
 import { completeHabitFromFocus, goToday, initHabitsTab, renderHabits, runAutoCloseBlankDays } from './tabs/habits.js';
@@ -74,6 +74,25 @@ function initApp() {
   initHub();
   initReportsModal();
   initSupabaseModal();
+
+  // Central de Configurações (#setdlg)
+  const setDlg = $('setdlg');
+  const setBtn = $('settings-btn');
+  if (setDlg && setBtn) {
+    setBtn.onclick = () => {
+      drawTank();
+      setDlg.showModal();
+    };
+    const setClose = $('setclose');
+    if (setClose) setClose.onclick = () => setDlg.close();
+    const setClkCfg = $('set-clock-cfg');
+    if (setClkCfg) {
+      setClkCfg.onclick = () => {
+        setDlg.close();
+        openClockConfigModal();
+      };
+    }
+  }
 
   // Fecha automaticamente dias em branco fora da janela de 2 dias e posiciona na semana atual
   runAutoCloseBlankDays(true);

@@ -513,11 +513,13 @@ export function runHealthCheck(options = {}) {
         'dash',
         'bank',
         'clock',
+        'settings-btn',
         'app-toast',
         'dlg',
         'ddlg',
         'fdlg',
         'bdlg',
+        'setdlg',
         'rdlg',
         'sdlg',
         'qdlg',
@@ -543,7 +545,7 @@ export function runHealthCheck(options = {}) {
     });
 
     test('Estabilidade dos Modais (<dialog>): não fecham ao clicar fora dos campos editáveis', () => {
-      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'rdlg', 'sdlg', 'qdlg', 'pdlg', 'gdlg', 'cdlg', 'tdlg'];
+      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'setdlg', 'rdlg', 'sdlg', 'qdlg', 'pdlg', 'gdlg', 'cdlg', 'tdlg'];
       for (const id of dialogIds) {
         const dlg = $(id);
         assert(dlg !== null, `Modal #${id} não encontrado`);

@@ -930,9 +930,18 @@ function cloud(st, msg) {
     ok: 'ok',
     err: 'erro',
   };
-  $('cs').textContent = labels[st] || 'off';
-  const tipText = msg || 'Supabase';
-  $('cloud').dataset.tip = tipText;
+  const safeSt = labels[st] ? st : 'off';
+  const cs = $('cs');
+  if (cs) cs.textContent = labels[safeSt];
+  const tipText = msg || (safeSt === 'off' ? 'Desconectado — configure o Supabase para sincronizar na nuvem.' : 'Supabase');
+  const cloudBtn = $('cloud');
+  if (cloudBtn) cloudBtn.dataset.tip = tipText;
+  const badge = $('cs-badge');
+  if (badge) badge.className = `set-cloud-badge st-${safeSt}`;
+  const detail = $('set-cloud-detail');
+  if (detail) detail.textContent = tipText;
+  const dot = $('settings-cloud-dot');
+  if (dot) dot.className = `gear-dot st-${safeSt}`;
 }
 
 /**
@@ -1322,6 +1331,8 @@ async function sync() {
 function initSupabaseModal() {
   const sd = $('sdlg');
   $('cloud').onclick = () => {
+    const setDlg = $('setdlg');
+    if (setDlg && setDlg.open) setDlg.close();
     const c = cfg();
     $('surl').value = c.url || '';
     $('skey').value = c.key || '';
@@ -1386,6 +1397,15 @@ function drawTank() {
   const maxEl = $('tkmax');
   if (maxEl && document.activeElement !== maxEl) {
     maxEl.value = String(maxDebt);
+  }
+  const eqEl = $('tkmax-eq');
+  if (eqEl) {
+    const eqMin = Math.round(maxDebt * MINS);
+    const balTxt = (Math.round(b * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+    eqEl.textContent =
+      maxDebt === 0
+        ? `Sem saldo negativo permitido · Saldo atual: ${balTxt} cr`
+        : `Permite até −${fMin(eqMin)} de lazer · Saldo atual: ${balTxt} cr`;
   }
   const hintEl = $('tkhint');
   if (hintEl) {
@@ -2337,6 +2357,8 @@ function showReport() {
  */
 function initReportsModal() {
   $('rbtn').onclick = () => {
+    const setDlg = $('setdlg');
+    if (setDlg && setDlg.open) setDlg.close();
     const V = state.view;
     $('rtype').value = 'month';
     $('rmonth').value = `${V.y}-${String(V.m + 1).padStart(2, '0')}`;
@@ -7171,11 +7193,13 @@ function runHealthCheck(options = {}) {
         'dash',
         'bank',
         'clock',
+        'settings-btn',
         'app-toast',
         'dlg',
         'ddlg',
         'fdlg',
         'bdlg',
+        'setdlg',
         'rdlg',
         'sdlg',
         'qdlg',
@@ -7201,7 +7225,7 @@ function runHealthCheck(options = {}) {
     });
 
     test('Estabilidade dos Modais (<dialog>): não fecham ao clicar fora dos campos editáveis', () => {
-      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'rdlg', 'sdlg', 'qdlg', 'pdlg', 'gdlg', 'cdlg', 'tdlg'];
+      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'setdlg', 'rdlg', 'sdlg', 'qdlg', 'pdlg', 'gdlg', 'cdlg', 'tdlg'];
       for (const id of dialogIds) {
         const dlg = $(id);
         assert(dlg !== null, `Modal #${id} não encontrado`);
@@ -7311,6 +7335,25 @@ function initApp() {
   initHub();
   initReportsModal();
   initSupabaseModal();
+
+  // Central de Configurações (#setdlg)
+  const setDlg = $('setdlg');
+  const setBtn = $('settings-btn');
+  if (setDlg && setBtn) {
+    setBtn.onclick = () => {
+      drawTank();
+      setDlg.showModal();
+    };
+    const setClose = $('setclose');
+    if (setClose) setClose.onclick = () => setDlg.close();
+    const setClkCfg = $('set-clock-cfg');
+    if (setClkCfg) {
+      setClkCfg.onclick = () => {
+        setDlg.close();
+        openClockConfigModal();
+      };
+    }
+  }
 
   // Fecha automaticamente dias em branco fora da janela de 2 dias e posiciona na semana atual
   runAutoCloseBlankDays(true);

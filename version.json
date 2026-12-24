@@ -1,5 +1,5 @@
 {
-  "version": 30,
+  "version": 31,
   "files": [
     "index.html",
     "manifest.json",
@@ -32,7 +32,7 @@
     "js/tabs/reports.js"
   ],
   "hashes": {
-    "index.html": "d6e51d060175ada1d703564106c17e41d3f4cb44420324e2efd4f46fc03d4f7c",
+    "index.html": "fef045c7d09a156b060cf4c8f533792b8a67174b06055d952bc31599143e24f9",
     "manifest.json": "a5fd1eba2b43bd533c1146c4facc2ba285194fe1791460f88b563a344b1d94bf",
     "assets/icon.png": "b320fc2bf18044a218b0d039f08d2de1f2d1920a6773040ffdfc924484e24cf9",
     "assets/icon-v2.png": "b320fc2bf18044a218b0d039f08d2de1f2d1920a6773040ffdfc924484e24cf9",
@@ -40,26 +40,26 @@
     "assets/logo-full-dark.png": "042a4051315d528a4d3a4554c7a42e2c1e7b22e912c19e2bd185d314266ed6bb",
     "css/main.css": "b6bbff4b7a50950ac0e06205ac871fb27ba8be6ee60dc0b5e199a7f3a9fd2848",
     "css/base.css": "50c01aa37f84c7c691459df8eaac4bef2d9b8e1d0927ad05c0e64707d1158eec",
-    "css/components.css": "270cf7b17bdd98d1af3c28ab0d5bf4e4eb5a833ab1e39684d3b22cb1eb805fbd",
+    "css/components.css": "288c00236956ea633267752e25fe0d0603949b5616a2604ddeadf5a31ab082ff",
     "css/habits.css": "b1ff14a13d9f6836e16e19c3492307870b1fe43bf81abf9122f7e8b8a5ab74f7",
     "css/dashboard.css": "8c0f978c842bff24ca40e94caeb1895c363fd797361b3e4c04df9811ba6d21fd",
-    "css/bank.css": "a834ca4213014559d47eed13657b1af04daeed405cd3b8e785042839ef516544",
+    "css/bank.css": "132535162a69bf1863214349eb1ee11bfddc1df17a887b3f4472785936665306",
     "css/clock.css": "9556eebac968d19f57c71623897e04ba5b2f676f1a6225b34897bf9d25064ec5",
     "css/hub.css": "0b390c621c25f0bbb2477314a18264689f7150493ea8b5337c0c49bb9df94168",
-    "js/main.js": "c6d7c389da8339322c61fc2018b14c2b88ba0aa0b0791f406ec232c54e1d8773",
-    "js/file-fallback.js": "71bb4602effa10028e48e2b7bfebfda0c3ac9f0079d8203571e90f779ac6113c",
+    "js/main.js": "26ffe8851f84ecfbe7a5cc65bdf09b3c3157ab25cabaafee5e443def0794aa5f",
+    "js/file-fallback.js": "eeb85b4aced4fcb9dda8193be7b06917c145f38487400332043652e5f5bc492d",
     "js/core/dates.js": "aea3ab79a98791ea2e0ef049f51ca9e6bf91e04b99922ba699fd9d9f3bec3a85",
     "js/core/dom.js": "d3ed723093f266174e304b03dc2059f5e26d6b7e4061a3b84de813e8937d2dcf",
     "js/core/state.js": "ad3dc76df9b6469a275aaa3d7bfa41878cf7e92e40aeb69ac9cb8bb36fad56a9",
-    "js/core/supabase.js": "d81d83e0ad4c502a50756d325cc3db1e46023606d328a9ace0f841562f1711ad",
-    "js/core/health.js": "e6ae920b4578d573394119fdcc6c0ca45b8df95556f228a8e5aabd11acbe1753",
+    "js/core/supabase.js": "117b3d52fbab95539db8ec28127b5da1bb6592831ca8edc43fb52e846d14bc2e",
+    "js/core/health.js": "6be71c7e7f245f87e793d9fb9ee59cae3f91c6da4037b1e23b01fea8c900374c",
     "js/tabs/habits.js": "57c59e09f68e9e4d32d2a5041f93de1d0cd3a1898cf85ebf2081caada0f5de11",
     "js/tabs/dashboard.js": "78853a62f593cdbfab37208d5b52d16163a3b4ca1152420391ee967164bbeea7",
-    "js/tabs/bank.js": "f0c56b602b08cd87fc7921fb7917ae65622d860fc5377f6c807d4b2bce14b2d5",
-    "js/tabs/clock.js": "19c57a3589304a439efd31c84ce4fbc443ea759c3d638914d3f578f84490212d",
+    "js/tabs/bank.js": "ef55b4d296349b9380994c119a2ae1ed58a80c6012569d4e109de68a419aa511",
+    "js/tabs/clock.js": "2b03520c04129db068d7ff5370cb44e3d7f933efd2717a1f129c2d21f9205445",
     "js/tabs/modules.js": "49d11dea8235ba4fb6e22eee3d78f75551fad2c6353af253140cde7b2bf7e494",
     "js/tabs/expenses.js": "893f06c4f9b5c1b3a67b84c8619f4f675e88cabaf6683b8f48decb3161018097",
     "js/tabs/hub.js": "551457fd76fa1ad4588595fa5157acbe80d04c9cdf6a1ef671b8aff72a56f23a",
-    "js/tabs/reports.js": "e365c9df2c286cf236bc4851c8c121c3347559b1de08c4eef183179241bfe3ec"
+    "js/tabs/reports.js": "e09e3a7cc4912cf879137017357969c015e03c94bd71e1a8234c3cf7356ea8e1"
   }
 }

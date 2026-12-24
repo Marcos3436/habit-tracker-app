@@ -1744,7 +1744,7 @@ function saveGoalModal() {
   drawClock();
 }
 
-function openClockConfigModal() {
+export function openClockConfigModal() {
   const dlg = $('cdlg');
   if (!dlg) return;
   $('cblock').value = String(state.focus.blockMin || 60);

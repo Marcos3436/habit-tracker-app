@@ -44,14 +44,17 @@
       <div class="sp"></div>
 
       <!-- Ações Globais e Indicadores -->
-      <button type="button" class="pill" id="rbtn">📄 Relatório</button>
-      <button type="button" class="pill" id="cloud" title="Supabase">
-        ☁ <span id="cs">off</span>
-      </button>
       <div class="pill" title="Melhor ofensiva geral">
         🏆 <span id="best">0</span>
       </div>
       <button type="button" class="icon" id="theme" aria-label="Alternar tema">🌙</button>
+      <button type="button" class="icon settings-gear" id="settings-btn" title="Configurações do aplicativo" aria-label="Configurações">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <i class="gear-dot" id="settings-cloud-dot" aria-hidden="true"></i>
+      </button>
     </header>
 
     <!-- Containers das 4 Abas Principais -->
@@ -80,12 +83,6 @@
         <option value="h">horas</option>
       </select>
       <button type="button" id="lzb">OK</button>
-    </div>
-    <div class="tank-debt-row">
-      <label for="tkmax" title="Limite máximo de dívida permitida no tanque">Limite:</label>
-      <span>−</span>
-      <input id="tkmax" type="number" min="0" max="100" step="0.5" value="5" aria-label="Limite máximo de dívida em créditos">
-      <span>cr</span>
     </div>
     <p class="tank-debt-hint" id="tkhint"></p>
   </aside>
@@ -150,6 +147,65 @@
       <button type="button" id="bcancel">Cancelar</button>
       <button type="button" class="ok" id="bok">Salvar</button>
     </div>
+  </dialog>
+
+  <!-- Modal: Central de Configurações do Aplicativo (#setdlg) -->
+  <dialog id="setdlg">
+    <div class="dialog-header">
+      <strong class="dialog-title">⚙ Configurações do Rabitu</strong>
+      <button type="button" class="icon" id="setclose" aria-label="Fechar">✕</button>
+    </div>
+
+    <div class="set-list">
+      <section class="set-card">
+        <div class="set-card-head">
+          <div>
+            <strong>🏦 Tanque de Lazer — Limite de Dívida</strong>
+            <p id="tkmax-eq">Bloqueia novos gastos de lazer abaixo do limite definido.</p>
+          </div>
+          <div class="set-debt-ctrl">
+            <span>−</span>
+            <input id="tkmax" type="number" min="0" max="100" step="0.5" value="5" aria-label="Limite máximo de dívida em créditos">
+            <span>créditos</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="set-card">
+        <div class="set-card-head">
+          <div>
+            <strong>☁ Sincronização em Nuvem (Supabase)</strong>
+            <p id="set-cloud-detail">Conecte sua conta Supabase para sincronizar hábitos e banco de horas.</p>
+          </div>
+          <div class="set-card-right">
+            <span class="set-cloud-badge st-off" id="cs-badge">☁ <span id="cs">off</span></span>
+            <button type="button" class="set-action-btn" id="cloud" title="Configurar conexão com o Supabase">Configurar</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="set-card">
+        <div class="set-card-head">
+          <div>
+            <strong>📄 Relatórios e Exportação</strong>
+            <p>Visualize a matriz mensal e anual de hábitos, imprima em PDF ou exporte em CSV.</p>
+          </div>
+          <button type="button" class="set-action-btn primary" id="rbtn">Abrir relatórios</button>
+        </div>
+      </section>
+
+      <section class="set-card">
+        <div class="set-card-head">
+          <div>
+            <strong>⏱ Relógio de Foco e Alarmes</strong>
+            <p>Ajuste blocos de concentração, duração das pausas, som do alarme e teste notificações.</p>
+          </div>
+          <button type="button" class="set-action-btn" id="set-clock-cfg">Configurar</button>
+        </div>
+      </section>
+    </div>
+
+    <p class="set-foot">Central de configurações do Rabitu · futuras opções do aplicativo serão organizadas aqui.</p>
   </dialog>
 
   <!-- Modal: Relatório Mensal / Anual -->

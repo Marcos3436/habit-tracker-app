@@ -56,6 +56,15 @@ export function drawTank() {
   if (maxEl && document.activeElement !== maxEl) {
     maxEl.value = String(maxDebt);
   }
+  const eqEl = $('tkmax-eq');
+  if (eqEl) {
+    const eqMin = Math.round(maxDebt * MINS);
+    const balTxt = (Math.round(b * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+    eqEl.textContent =
+      maxDebt === 0
+        ? `Sem saldo negativo permitido · Saldo atual: ${balTxt} cr`
+        : `Permite até −${fMin(eqMin)} de lazer · Saldo atual: ${balTxt} cr`;
+  }
   const hintEl = $('tkhint');
   if (hintEl) {
     if (atLimit && neg) {

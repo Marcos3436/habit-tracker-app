@@ -50,9 +50,18 @@ export function cloud(st, msg) {
     ok: 'ok',
     err: 'erro',
   };
-  $('cs').textContent = labels[st] || 'off';
-  const tipText = msg || 'Supabase';
-  $('cloud').dataset.tip = tipText;
+  const safeSt = labels[st] ? st : 'off';
+  const cs = $('cs');
+  if (cs) cs.textContent = labels[safeSt];
+  const tipText = msg || (safeSt === 'off' ? 'Desconectado — configure o Supabase para sincronizar na nuvem.' : 'Supabase');
+  const cloudBtn = $('cloud');
+  if (cloudBtn) cloudBtn.dataset.tip = tipText;
+  const badge = $('cs-badge');
+  if (badge) badge.className = `set-cloud-badge st-${safeSt}`;
+  const detail = $('set-cloud-detail');
+  if (detail) detail.textContent = tipText;
+  const dot = $('settings-cloud-dot');
+  if (dot) dot.className = `gear-dot st-${safeSt}`;
 }
 
 /**
@@ -442,6 +451,8 @@ export async function sync() {
 export function initSupabaseModal() {
   const sd = $('sdlg');
   $('cloud').onclick = () => {
+    const setDlg = $('setdlg');
+    if (setDlg && setDlg.open) setDlg.close();
     const c = cfg();
     $('surl').value = c.url || '';
     $('skey').value = c.key || '';

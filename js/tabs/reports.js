@@ -368,6 +368,8 @@ function showReport() {
  */
 export function initReportsModal() {
   $('rbtn').onclick = () => {
+    const setDlg = $('setdlg');
+    if (setDlg && setDlg.open) setDlg.close();
     const V = state.view;
     $('rtype').value = 'month';
     $('rmonth').value = `${V.y}-${String(V.m + 1).padStart(2, '0')}`;
