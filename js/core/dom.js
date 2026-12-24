@@ -76,9 +76,17 @@ export function ask(msg, label = 'Excluir') {
  * Inicializa e gerencia o tema Claro / Escuro.
  */
 export function initTheme() {
+  const isDesktop = !!(window.rabituNative && window.rabituNative.isDesktop);
+  if (isDesktop) document.documentElement.classList.add('is-desktop');
+
   function setTheme(theme) {
     document.documentElement.dataset.theme = theme;
     $('theme').textContent = theme === 'dark' ? '☀️' : '🌙';
+    if (isDesktop && typeof window.rabituNative.setTitleBarTheme === 'function') {
+      try {
+        window.rabituNative.setTitleBarTheme(theme === 'dark');
+      } catch (_) {}
+    }
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch (_) {}

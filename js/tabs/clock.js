@@ -1363,12 +1363,6 @@ function renderLeftCardContent() {
 
         ${renderLinkSelectorHtml(f)}
 
-        <div class="focus-sound-quick">
-          <button type="button" class="alarm-open-btn" id="clk-alarm-btn" title="Escolher e testar o som do alarme">
-            🔔 Alarme: <b>${alarmLabel}</b> <span aria-hidden="true">›</span>
-          </button>
-        </div>
-
         <div>
           <button type="button" class="focus-start-btn" id="clk-start-btn">
             <span>▶</span>
@@ -1631,7 +1625,6 @@ function renderTimerCard(timer, isExpanded) {
 
 function renderTimersView() {
   const timers = ensureTimersArray();
-  const alarmLabel = alarmLabelOf(state.focus);
   const visibleTimers =
     expandedTimerId && timers.some((t) => t.id === expandedTimerId)
       ? timers.filter((t) => t.id === expandedTimerId)
@@ -1647,9 +1640,7 @@ function renderTimersView() {
       <div class="timers-toolbar">
         <span class="timers-toolbar-title">Temporizador</span>
         <div class="timers-toolbar-actions">
-          <button type="button" class="alarm-open-btn" id="clk-timer-alarm-btn" title="Escolher e testar o som do alarme">
-            🔔 Alarme: <b>${alarmLabel}</b> <span aria-hidden="true">›</span>
-          </button>
+          <button type="button" class="clock-icon-btn" id="clk-timer-alarm-btn" title="Configurar alarme e notificações" aria-label="Configurar alarme">⋯</button>
           <button type="button" class="timers-add-btn" id="clk-add-timer-btn">
             <span>＋</span>
             <span>Adicionar temporizador</span>

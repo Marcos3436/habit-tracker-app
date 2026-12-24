@@ -5,22 +5,29 @@
 /* --- Grade Semanal de Hábitos --- */
 .g {
   display: grid;
-  grid-template-columns: minmax(240px, 2.4fr) repeat(7, minmax(0, 1fr)) 96px;
+  grid-template-columns: minmax(260px, 2.4fr) repeat(7, minmax(0, 1fr)) 114px;
   align-items: center;
 }
 
 .hd {
   position: sticky;
   top: 0;
-  height: 64px;
+  height: 86px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   z-index: 2;
 }
 
-.ttl {
-  font: 700 21px/1 var(--font-display);
-  letter-spacing: -0.2px;
+.hd .nm {
+  justify-content: center;
+  padding: 0 12px;
+  text-align: center;
+}
+
+.nm .ttl {
+  flex: none;
+  font: 800 32px/1.05 var(--font-display);
+  letter-spacing: -0.5px;
 }
 
 .h {
@@ -98,18 +105,19 @@ body.dragging {
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--mute);
-  gap: 2px;
+  gap: 4px;
 }
 
 .dh em {
   font-style: normal;
-  font-size: 14px;
+  font-size: 18px;
+  font-weight: 700;
   color: var(--text);
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -283,10 +291,10 @@ body.dragging {
 }
 
 .st small {
-  font-size: 10px;
+  font-size: 13.5px;
   color: var(--mute);
-  font-weight: 600;
-  line-height: 1.15;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .fire {

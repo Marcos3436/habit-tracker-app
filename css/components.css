@@ -2,50 +2,65 @@
    COMPONENTS.CSS — Cabeçalho, Abas, Botões, Modais, Relatórios, Tooltips e Print
    ========================================================================== */
 
-/* --- Barra Superior (Header) --- */
+/* --- Barra Superior (Header) + TitleBar Integrada no Desktop --- */
 .top {
   display: flex;
   align-items: center;
   gap: 20px;
-  padding: 12px 32px;
+  padding: 14px 28px;
+  min-height: 92px;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
+}
+
+:root.is-desktop .top {
+  -webkit-app-region: drag;
+  padding-right: 152px;
+}
+
+:root.is-desktop .top button,
+:root.is-desktop .top input,
+:root.is-desktop .top select,
+:root.is-desktop .top a,
+:root.is-desktop .top .tabs,
+:root.is-desktop .top .nav,
+:root.is-desktop .top .pill,
+:root.is-desktop .top .icon,
+:root.is-desktop .top .add {
+  -webkit-app-region: no-drag;
 }
 
 .logo {
   display: flex;
   align-items: center;
+  gap: 12px;
   position: relative;
   flex-shrink: 0;
   user-select: none;
 }
 
 .logo-img {
-  height: 64px;
-  width: auto;
+  height: 60px;
+  width: 60px;
+  border-radius: 14px;
   display: block;
   object-fit: contain;
 }
 
-.logo-img.logo-dark {
-  display: none;
+.logo-title {
+  font: 800 34px/1 var(--font-display);
+  letter-spacing: -0.8px;
+  color: var(--brand);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .logo-img.logo-light {
-    display: none;
-  }
-  :root:not([data-theme="light"]) .logo-img.logo-dark {
-    display: block;
+  :root:not([data-theme="light"]) .logo-title {
+    color: var(--text);
   }
 }
 
-:root[data-theme="dark"] .logo-img.logo-light {
-  display: none;
-}
-
-:root[data-theme="dark"] .logo-img.logo-dark {
-  display: block;
+:root[data-theme="dark"] .logo-title {
+  color: var(--text);
 }
 
 /* --- Abas de Navegação --- */
@@ -60,7 +75,7 @@
 .tab {
   padding: 12px 26px;
   border-radius: 99px;
-  font-size: 17.5px;
+  font-size: 20.5px;
   font-weight: 600;
   color: var(--mute);
   transition: background 0.15s, color 0.15s;
