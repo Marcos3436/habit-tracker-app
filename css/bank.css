@@ -26,7 +26,7 @@
 }
 
 .dp h2.bh {
-  font-size: 38px;
+  font-size: clamp(24px, 3vw, 38px);
   letter-spacing: -0.5px;
 }
 
@@ -37,8 +37,8 @@
 /* --- Linhas de Atividade e Quadradinhos --- */
 .br {
   display: grid;
-  grid-template-columns: minmax(200px, 1.4fr) 4fr 150px;
-  gap: 18px;
+  grid-template-columns: minmax(170px, 1.4fr) minmax(0, 4fr) 136px;
+  gap: 16px;
   align-items: center;
   padding: 14px 0;
   border-bottom: 1px solid var(--line);
@@ -50,10 +50,12 @@
   flex-direction: column;
   gap: 2px;
   padding-right: 48px;
+  min-width: 0;
 }
 
 #bank .bn span {
-  font: 600 24px/1.2 var(--font-display);
+  font: 600 clamp(17px, 2vw, 24px)/1.2 var(--font-display);
+  overflow-wrap: anywhere;
 }
 
 .bn small {
@@ -351,24 +353,89 @@
 }
 
 /* --- Responsivo (Banco de Horas & Tanque) --- */
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .br {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 14px;
+  }
+
+  .bsq {
+    grid-column: 1 / -1;
+    order: 3;
   }
 
   .bg {
-    text-align: left;
+    text-align: right;
+  }
+
+  .bg b {
+    font-size: 18px;
+  }
+}
+
+@media (max-width: 720px) {
+  #bank .dp {
+    padding-bottom: 170px;
+  }
+
+  .sq {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
   }
 
   .tank {
-    width: 176px;
+    left: 10px;
     right: 10px;
     bottom: 10px;
-    padding: 10px;
+    width: auto;
+    max-width: calc(100vw - 20px);
+    padding: 10px 12px;
+    border-radius: 16px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto auto auto;
+    column-gap: 12px;
+    row-gap: 4px;
+    align-items: center;
+    text-align: left;
+  }
+
+  .tank > strong {
+    grid-column: 2;
+    font-size: 13px;
   }
 
   .tk {
-    width: 64px;
-    height: 84px;
+    grid-column: 1;
+    grid-row: 1 / 4;
+    width: 48px;
+    height: 76px;
+    margin: 0;
+  }
+
+  .tkc {
+    grid-column: 2;
+    font-size: 13px;
+  }
+
+  .tkc b {
+    font-size: 20px;
+  }
+
+  .lz {
+    grid-column: 2;
+    margin-top: 2px;
+  }
+
+  .tank-debt-row {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    margin-top: 4px;
+  }
+
+  .tank-debt-hint {
+    grid-column: 1 / -1;
+    margin-top: 2px;
   }
 }

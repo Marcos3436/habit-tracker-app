@@ -5,14 +5,15 @@
 /* --- Grade Semanal de Hábitos --- */
 .g {
   display: grid;
-  grid-template-columns: minmax(260px, 2.4fr) repeat(7, minmax(0, 1fr)) 114px;
+  grid-template-columns: minmax(220px, 2.4fr) repeat(7, minmax(0, 1fr)) 114px;
   align-items: center;
+  width: 100%;
 }
 
 .hd {
   position: sticky;
   top: 0;
-  height: 86px;
+  height: clamp(62px, 6.2vw, 86px);
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   z-index: 2;
@@ -20,13 +21,13 @@
 
 .hd .nm {
   justify-content: center;
-  padding: 0 12px;
+  padding: 0 10px;
   text-align: center;
 }
 
 .nm .ttl {
   flex: none;
-  font: 800 32px/1.05 var(--font-display);
+  font: 800 clamp(17px, 2.7vw, 32px)/1.05 var(--font-display);
   letter-spacing: -0.5px;
 }
 
@@ -105,19 +106,19 @@ body.dragging {
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-size: 12.5px;
+  font-size: clamp(9.5px, 1vw, 12.5px);
   font-weight: 700;
   color: var(--mute);
-  gap: 4px;
+  gap: clamp(2px, 0.35vw, 4px);
 }
 
 .dh em {
   font-style: normal;
-  font-size: 18px;
+  font-size: clamp(13px, 1.4vw, 18px);
   font-weight: 700;
   color: var(--text);
-  width: 36px;
-  height: 36px;
+  width: clamp(24px, 2.8vw, 36px);
+  height: clamp(24px, 2.8vw, 36px);
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -291,7 +292,7 @@ body.dragging {
 }
 
 .st small {
-  font-size: 13.5px;
+  font-size: clamp(9.5px, 1.05vw, 13.5px);
   color: var(--mute);
   font-weight: 700;
   line-height: 1.2;
@@ -436,13 +437,48 @@ body.dragging {
 }
 
 /* --- Responsivo (Aba Hábitos) --- */
-@media (max-width: 700px) {
+@media (max-width: 1024px) {
   .g {
-    grid-template-columns: minmax(130px, 1.6fr) repeat(7, minmax(0, 1fr)) 66px;
+    grid-template-columns: minmax(185px, 2.1fr) repeat(7, minmax(0, 1fr)) 90px;
+  }
+
+  .nm {
+    padding-left: 14px;
+  }
+
+  .nm span {
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 760px) {
+  .g {
+    grid-template-columns: minmax(132px, 1.7fr) repeat(7, minmax(0, 1fr)) 68px;
+  }
+
+  .nm {
+    padding: 0 4px 0 10px;
+  }
+
+  .nm span {
+    font-size: 14px;
+  }
+
+  .nm .goal-chip {
+    display: none;
+  }
+
+  .d {
+    height: 44px;
+  }
+
+  .d i {
+    inset: 7px 2px;
+    border-radius: 7px;
   }
 
   .fire {
-    padding: 5px 8px;
+    padding: 4px 7px;
     font-size: 14px;
   }
 
@@ -451,12 +487,31 @@ body.dragging {
   }
 }
 
-@media (max-width: 640px) {
-  .nm {
-    padding-left: 10px;
+@media (max-width: 540px) {
+  .g {
+    grid-template-columns: minmax(108px, 1.4fr) repeat(7, minmax(0, 1fr)) 54px;
   }
 
-  .st small {
-    font-size: 8px;
+  .grip {
+    display: none;
+  }
+
+  .nm span {
+    font-size: 13px;
+  }
+
+  .nm .pause-pill {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+
+  .fire {
+    padding: 3px 6px;
+    gap: 2px;
+    font-size: 12.5px;
+  }
+
+  .fire b {
+    font-size: 12px;
   }
 }

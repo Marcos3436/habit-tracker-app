@@ -5,13 +5,13 @@
 
 .dash-main-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
   gap: 18px;
   margin-top: 14px;
   align-items: stretch;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   .dash-main-grid {
     grid-template-columns: 1fr;
   }

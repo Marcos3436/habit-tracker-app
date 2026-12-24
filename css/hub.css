@@ -154,7 +154,7 @@
 
 .hub-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 16px;
   align-items: start;
 }
@@ -358,7 +358,7 @@
 /* --- Catálogo de módulos --- */
 .hub-catalog {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -817,7 +817,7 @@
 
 .exp-budget-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
   gap: 8px;
 }
 
@@ -880,20 +880,24 @@
 }
 
 .exp-add-form #exp-desc {
-  flex: 1 1 200px;
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .exp-add-form #exp-amount {
-  width: 126px;
+  flex: 1 1 110px;
+  max-width: 150px;
+  min-width: 0;
 }
 
 .exp-add-form #exp-cat {
-  min-width: 165px;
+  flex: 1 1 150px;
+  min-width: 0;
 }
 
 .exp-chart-grid {
   display: grid;
-  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
   gap: 16px;
   margin-bottom: 16px;
 }
