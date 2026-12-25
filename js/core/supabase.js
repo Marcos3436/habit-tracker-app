@@ -61,7 +61,7 @@ export function cloud(st, msg) {
   const detail = $('set-cloud-detail');
   if (detail) detail.textContent = tipText;
   const dot = $('settings-cloud-dot');
-  if (dot) dot.className = `gear-dot st-${safeSt}`;
+  if (dot) dot.className = `gear-cloud st-${safeSt}`;
 }
 
 /**

@@ -1183,81 +1183,127 @@
 
 
 /* ==========================================================================
-   TEMPO OCULTO — animação "respiração" no lugar dos dígitos da sessão
+   TEMPO OCULTO — coelhinho Rabitu animado saltitando com cenoura no lugar dos dígitos
    ========================================================================== */
 
 .timer-hidden-anim {
   position: relative;
-  width: 108px;
+  width: 118px;
   height: 108px;
   display: grid;
   place-items: center;
 }
 
-.tha-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 2px solid var(--green);
-  opacity: 0;
-  animation: thaBreathe 4.8s ease-in-out infinite;
+.bunny-svg {
+  width: 112px;
+  height: 104px;
+  overflow: visible;
 }
 
-.timer-hidden-anim.is-break .tha-ring {
-  border-color: var(--ring);
+.bunny-shadow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bunnyShadow 1.15s ease-in-out infinite;
 }
 
-.tha-ring.r2 {
-  animation-delay: 1.6s;
+.bunny-body {
+  transform-box: fill-box;
+  transform-origin: 50% 85%;
+  animation: bunnyHop 1.15s cubic-bezier(0.36, 0.07, 0.25, 1) infinite;
 }
 
-.tha-ring.r3 {
-  animation-delay: 3.2s;
+.bunny-ear-l {
+  transform-box: fill-box;
+  transform-origin: 65% 95%;
+  animation: bunnyEarL 1.15s ease-in-out infinite;
 }
 
-.tha-core {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, var(--mint), var(--green));
-  box-shadow: 0 0 22px rgba(19, 182, 127, 0.45);
-  animation: thaCore 4.8s ease-in-out infinite;
+.bunny-ear-r {
+  transform-box: fill-box;
+  transform-origin: 35% 95%;
+  animation: bunnyEarR 1.15s ease-in-out infinite;
 }
 
-.timer-hidden-anim.is-break .tha-core {
-  background: radial-gradient(circle at 35% 30%, var(--mint), var(--ring));
-  box-shadow: 0 0 22px rgba(14, 124, 107, 0.42);
+.bunny-carrot {
+  transform-box: fill-box;
+  transform-origin: 30% 60%;
+  animation: bunnyMunch 0.58s ease-in-out infinite;
 }
 
-@keyframes thaBreathe {
-  0% {
-    transform: scale(0.4);
-    opacity: 0.75;
-  }
-  100% {
-    transform: scale(1.12);
-    opacity: 0;
-  }
+.timer-hidden-anim.is-break .bunny-body {
+  animation-duration: 1.9s;
 }
 
-@keyframes thaCore {
+.timer-hidden-anim.is-break .bunny-shadow {
+  animation-duration: 1.9s;
+}
+
+@keyframes bunnyHop {
   0%,
   100% {
-    transform: scale(0.88);
+    transform: translateY(4px) scale(1.04, 0.95);
+  }
+  42% {
+    transform: translateY(-13px) scale(0.96, 1.06);
+  }
+  70% {
+    transform: translateY(2px) scale(1.03, 0.96);
+  }
+}
+
+@keyframes bunnyShadow {
+  0%,
+  100% {
+    transform: scaleX(1.08);
+    opacity: 0.3;
+  }
+  42% {
+    transform: scaleX(0.68);
+    opacity: 0.14;
+  }
+  70% {
+    transform: scaleX(1.02);
+    opacity: 0.28;
+  }
+}
+
+@keyframes bunnyEarL {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  42% {
+    transform: rotate(9deg);
+  }
+}
+
+@keyframes bunnyEarR {
+  0%,
+  100% {
+    transform: rotate(4deg);
+  }
+  42% {
+    transform: rotate(-9deg);
+  }
+}
+
+@keyframes bunnyMunch {
+  0%,
+  100% {
+    transform: rotate(-4deg) translateY(0);
   }
   50% {
-    transform: scale(1.12);
+    transform: rotate(7deg) translateY(-1.5px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tha-ring,
-  .tha-core {
+  .bunny-body,
+  .bunny-shadow,
+  .bunny-ear-l,
+  .bunny-ear-r,
+  .bunny-carrot {
     animation: none;
-  }
-  .tha-ring.r1 {
-    opacity: 0.35;
-    transform: scale(0.8);
   }
 }
 
@@ -1381,4 +1427,126 @@
   .float-timer {
     display: none !important;
   }
+}
+
+/* ==========================================================================
+   CRONÔMETRO (sub-aba Stopwatch dentro do módulo Relógio)
+   ========================================================================== */
+
+.sw-wrap {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 24px 20px 80px;
+}
+
+.sw-card {
+  gap: 18px;
+}
+
+.sw-status-pill {
+  padding: 4px 11px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--mute);
+}
+
+.sw-status-pill.is-running {
+  background: var(--green-soft);
+  border-color: var(--green-border);
+  color: var(--green);
+}
+
+.sw-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.sw-digits-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-digits {
+  font: 700 32px/1 var(--font-display);
+  color: var(--text);
+  letter-spacing: -0.5px;
+}
+
+.sw-cs {
+  font: 700 18px/1 var(--font-display);
+  color: var(--green);
+  margin-left: 1px;
+}
+
+.sw-laps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.sw-laps-empty {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--mute);
+}
+
+.sw-lap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-lap-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sw-lap-split {
+  color: var(--mute);
+  margin-left: auto;
+}
+
+.sw-lap-total {
+  color: var(--text);
+  min-width: 88px;
+  text-align: right;
+}
+
+.sw-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+}
+
+.sw-tag.fast {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.sw-tag.slow {
+  background: var(--red-soft);
+  color: var(--red);
 }

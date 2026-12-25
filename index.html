@@ -27,11 +27,26 @@
         <button type="button" class="tab" id="tD">Dashboard</button>
       </nav>
 
-      <button type="button" class="add hv" id="new">+ Novo Hábito</button>
+      <!-- Ações Globais e Indicadores (sempre na 1ª linha, idêntica em todas as abas) -->
+      <div class="top-actions">
+        <div class="pill" title="Melhor ofensiva geral">
+          🏆 <span id="best">0</span>
+        </div>
+        <button type="button" class="icon" id="theme" aria-label="Alternar tema">🌙</button>
+        <button type="button" class="icon settings-gear" id="settings-btn" title="Configurações do aplicativo" aria-label="Configurações">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span class="gear-cloud st-off" id="settings-cloud-dot" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+              <path d="M18.5 19H6.5a4.5 4.5 0 0 1-.82-8.92A6 6 0 0 1 17.4 8.2 4 4 0 0 1 18.5 19Z"></path>
+            </svg>
+          </span>
+        </button>
+      </div>
 
-      <div class="sp"></div>
-
-      <!-- Controles de Calendário (visíveis na aba Hábitos) -->
+      <!-- Sub-barra da aba Hábitos (calendário + Novo Hábito, sem deslocar as configurações da 1ª linha) -->
       <div class="nav hv">
         <button type="button" class="icon" id="pm" aria-label="Mês anterior">«</button>
         <button type="button" class="icon" id="pw" aria-label="Semana anterior">‹</button>
@@ -39,22 +54,8 @@
         <button type="button" class="icon" id="nw" aria-label="Próxima semana">›</button>
         <button type="button" class="icon" id="nm" aria-label="Próximo mês">»</button>
         <button type="button" class="pill" id="today">Hoje</button>
+        <button type="button" class="add nav-add" id="new">+ Novo Hábito</button>
       </div>
-
-      <div class="sp"></div>
-
-      <!-- Ações Globais e Indicadores -->
-      <div class="pill" title="Melhor ofensiva geral">
-        🏆 <span id="best">0</span>
-      </div>
-      <button type="button" class="icon" id="theme" aria-label="Alternar tema">🌙</button>
-      <button type="button" class="icon settings-gear" id="settings-btn" title="Configurações do aplicativo" aria-label="Configurações">
-        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-        </svg>
-        <i class="gear-dot" id="settings-cloud-dot" aria-hidden="true"></i>
-      </button>
     </header>
 
     <!-- Containers das 4 Abas Principais -->
@@ -335,6 +336,75 @@
     <div class="acts">
       <button type="button" id="pcancel">Cancelar</button>
       <button type="button" class="ok" id="pok">Pausar hábito</button>
+    </div>
+  </dialog>
+
+  <!-- Modal: Nova Meta Personalizada no Rabitures (#mgoal-dlg) -->
+  <dialog id="mgoal-dlg">
+    <div class="dialog-header">
+      <strong class="dialog-title">🎯 Nova Meta</strong>
+      <button type="button" class="icon" id="mgclose" aria-label="Fechar">✕</button>
+    </div>
+    <p class="mg-step-hint">Escolha o estilo da sua meta e personalize os detalhes:</p>
+    <div class="mg-types" id="mg-types" role="radiogroup" aria-label="Tipo de meta"></div>
+
+    <div class="mg-fields">
+      <label class="lab" for="mg-name">Nome da meta</label>
+      <input id="mg-name" maxlength="90" placeholder="Ex.: Reserva de emergência, Ler 12 livros..." autocomplete="off">
+
+      <div class="mg-row" id="mg-mode-wrap" style="display:none">
+        <div class="mg-col">
+          <label class="lab" for="mg-mode">Forma de medir</label>
+          <select class="sel" id="mg-mode">
+            <option value="progress">Progresso (0% a 100%)</option>
+            <option value="count">Contador (ex.: livros, aulas, km)</option>
+            <option value="finance">Financeira (R$)</option>
+          </select>
+        </div>
+        <div class="mg-col" style="max-width:92px">
+          <label class="lab" for="mg-icon">Ícone</label>
+          <input id="mg-icon" maxlength="4" value="✨" style="text-align:center">
+        </div>
+      </div>
+
+      <div class="mg-row" id="mg-fin-fields" style="display:none">
+        <div class="mg-col">
+          <label class="lab" for="mg-target-fin">Valor alvo (R$)</label>
+          <input id="mg-target-fin" type="number" min="1" step="0.01" placeholder="Ex.: 5000">
+        </div>
+        <div class="mg-col">
+          <label class="lab" for="mg-saved-fin">Já guardado (R$)</label>
+          <input id="mg-saved-fin" type="number" min="0" step="0.01" placeholder="0">
+        </div>
+      </div>
+
+      <div class="mg-row" id="mg-cnt-fields" style="display:none">
+        <div class="mg-col">
+          <label class="lab" for="mg-target-cnt">Quantidade alvo</label>
+          <input id="mg-target-cnt" type="number" min="1" step="1" placeholder="Ex.: 12">
+        </div>
+        <div class="mg-col">
+          <label class="lab" for="mg-unit">Unidade</label>
+          <input id="mg-unit" maxlength="20" placeholder="Ex.: livros, treinos, km">
+        </div>
+      </div>
+
+      <div class="mg-row">
+        <div class="mg-col">
+          <label class="lab" for="mg-year">Ano da meta</label>
+          <input id="mg-year" type="number" min="2020" max="2100">
+        </div>
+        <div class="mg-col">
+          <label class="lab" for="mg-deadline">Prazo (opcional)</label>
+          <input id="mg-deadline" type="date">
+        </div>
+      </div>
+    </div>
+
+    <p class="err" id="mgerr"></p>
+    <div class="acts">
+      <button type="button" id="mgcancel">Cancelar</button>
+      <button type="button" class="ok" id="mgok">Criar meta</button>
     </div>
   </dialog>
 

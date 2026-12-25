@@ -1180,6 +1180,150 @@
   color: var(--red);
 }
 
+/* --- Módulo Unificado: Metas + Modal #mgoal-dlg --- */
+.mg-top-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.mg-new-btn {
+  padding: 10px 18px;
+  font-size: 14px;
+}
+
+.mg-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.mg-filters .todo-tabs {
+  margin-bottom: 0;
+}
+
+.mg-card-ico {
+  margin-right: 4px;
+}
+
+.mg-cat-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--mute);
+  white-space: nowrap;
+}
+
+.mg-range-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.mg-range-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--brand);
+}
+
+.mg-chk-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mg-chk-lbl input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--green);
+}
+
+#mgoal-dlg {
+  width: min(560px, 94vw);
+  padding: 20px 22px;
+}
+
+.mg-step-hint {
+  margin: 8px 0 10px !important;
+  font-size: 13px !important;
+}
+
+.mg-types {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mg-type-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 11px 8px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  text-align: center;
+  transition: border-color 0.14s, background 0.14s, transform 0.1s;
+}
+
+.mg-type-card:hover {
+  border-color: var(--brand-border);
+}
+
+.mg-type-card.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.mg-type-ico {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.mg-type-card strong {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.mg-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mg-col {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.mg-col select {
+  width: 100%;
+  margin: 6px 0 10px;
+}
+
+@media (max-width: 540px) {
+  .mg-types {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 860px) {
   .exp-kpis {
     grid-template-columns: 1fr;

@@ -941,7 +941,7 @@ function cloud(st, msg) {
   const detail = $('set-cloud-detail');
   if (detail) detail.textContent = tipText;
   const dot = $('settings-cloud-dot');
-  if (dot) dot.className = `gear-dot st-${safeSt}`;
+  if (dot) dot.className = `gear-cloud st-${safeSt}`;
 }
 
 /**
@@ -2739,6 +2739,39 @@ function formatTimerHMS(totalSeconds) {
 }
 
 /**
+ * Formata milissegundos do Cronômetro em { main: 'HH:MM:SS', cs: '00', full: 'HH:MM:SS.00' }.
+ * @param {number} elapsedMs
+ */
+function formatStopwatch(elapsedMs) {
+  const ms = Math.max(0, Math.floor(+elapsedMs || 0));
+  const totalSec = Math.floor(ms / 1000);
+  const cs = Math.floor((ms % 1000) / 10);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  const main = `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  const csStr = pad(cs);
+  return { main, cs: csStr, full: `${main}.${csStr}` };
+}
+
+/**
+ * Calcula uma nova volta (lap) do cronômetro a partir das voltas anteriores e do tempo atual em ms.
+ * @param {Array<{totalMs: number}>} laps
+ * @param {number} currentElapsedMs
+ */
+function calcStopwatchLap(laps, currentElapsedMs) {
+  const list = Array.isArray(laps) ? laps : [];
+  const totalMs = Math.max(0, Math.floor(+currentElapsedMs || 0));
+  const prevTotal = list.length ? Math.max(0, Math.floor(+list[list.length - 1].totalMs || 0)) : 0;
+  return {
+    index: list.length + 1,
+    lapMs: Math.max(0, totalMs - prevTotal),
+    totalMs,
+  };
+}
+
+/**
  * Converte (horas, minutos, segundos) em total de segundos válidos (0 se vazio/inválido, máx 99:59:59).
  * @param {number} [hours=0]
  * @param {number} [minutes=0]
@@ -3133,7 +3166,7 @@ function recordFocusMinutes(mins, targetOverride) {
   if (target && target.type && target.id) {
     linkRes = applyLinkedFocusMinutes(target, mins, {
       habits: state.habits,
-      bank: state.rw && state.rw.bank,
+      bank: state.bank,
       linkProgress: state.focus.linkProgress,
       todayKey: k,
     });
@@ -3261,16 +3294,82 @@ function countRunningTimers() {
   return c;
 }
 
+/** Estado em memória do Cronômetro (Stopwatch). */
+const stopwatch = {
+  running: false,
+  accumulatedMs: 0,
+  lastResumeAt: 0,
+  laps: [],
+};
+let swFastInterval = null;
+
+function getStopwatchElapsedMs() {
+  return stopwatch.accumulatedMs + (stopwatch.running ? Math.max(0, Date.now() - stopwatch.lastResumeAt) : 0);
+}
+
+function updateStopwatchDOM() {
+  const elMain = $('sw-digits');
+  const elCs = $('sw-cs');
+  const arc = $('sw-ring-arc');
+  if (!elMain && !elCs) return;
+  const ms = getStopwatchElapsedMs();
+  const fmt = formatStopwatch(ms);
+  if (elMain) elMain.textContent = fmt.main;
+  if (elCs) elCs.textContent = `.${fmt.cs}`;
+  if (arc) {
+    const secRatio = (ms % 60000) / 60000;
+    arc.style.strokeDashoffset = String(TIMER_CIRC * (1 - secRatio));
+  }
+}
+
+function toggleStopwatch() {
+  if (stopwatch.running) {
+    stopwatch.accumulatedMs = getStopwatchElapsedMs();
+    stopwatch.running = false;
+  } else {
+    stopwatch.running = true;
+    stopwatch.lastResumeAt = Date.now();
+  }
+  ensureTickLoop();
+  drawClock();
+}
+
+function lapStopwatch() {
+  const ms = getStopwatchElapsedMs();
+  if (ms <= 0) return;
+  stopwatch.laps.push(calcStopwatchLap(stopwatch.laps, ms));
+  drawClock();
+}
+
+function resetStopwatch() {
+  stopwatch.running = false;
+  stopwatch.accumulatedMs = 0;
+  stopwatch.lastResumeAt = 0;
+  stopwatch.laps = [];
+  ensureTickLoop();
+  drawClock();
+}
+
 function ensureTickLoop() {
   const sessionRunning = !!(activeSession && !activeSession.paused);
   const timersRunning = hasAnyRunningTimer();
-  if (sessionRunning || timersRunning) {
+  const swRunning = !!stopwatch.running;
+  if (sessionRunning || timersRunning || swRunning) {
     if (!tickInterval) {
       tickInterval = setInterval(onTimerTick, 200);
     }
   } else if (tickInterval) {
     clearInterval(tickInterval);
     tickInterval = null;
+  }
+
+  if (swRunning) {
+    if (!swFastInterval) {
+      swFastInterval = setInterval(updateStopwatchDOM, 45);
+    }
+  } else if (swFastInterval) {
+    clearInterval(swFastInterval);
+    swFastInterval = null;
   }
 }
 
@@ -3506,7 +3605,7 @@ function restoreRuntime() {
 }
 
 function switchClockSubtab(subtab) {
-  const next = subtab === 'timer' ? 'timer' : 'focus';
+  const next = subtab === 'timer' || subtab === 'stopwatch' ? subtab : 'focus';
   state.focus.subtab = next;
   saveFocus();
   drawClock();
@@ -3588,7 +3687,7 @@ function describeLinkedTarget(target) {
     return `${h.name} · ${done}/${h.goalMin} min${ok ? ' ✓' : ''}`;
   }
   if (target.type === 'bank') {
-    const b = ((state.rw && state.rw.bank) || []).find((x) => x.id === target.id);
+    const b = (state.bank || []).find((x) => x.id === target.id);
     if (!b) return '';
     const blockMin = Math.max(15, Math.round((+b.hours || 1) * 60));
     const rem = Math.max(0, Math.round(+(lp['bank:' + b.id] && lp['bank:' + b.id].remainder) || 0));
@@ -3601,7 +3700,7 @@ function renderLinkSelectorHtml(f) {
   const lp = f.linkProgress || {};
   const todayKey = keyOf(todayN());
   const timedHabits = (state.habits || []).filter((h) => h && +h.goalMin > 0);
-  const bankItems = (state.rw && Array.isArray(state.rw.bank) ? state.rw.bank : []);
+  const bankItems = Array.isArray(state.bank) ? state.bank : [];
   const curVal =
     f.linkedTarget && f.linkedTarget.type && f.linkedTarget.id
       ? `${f.linkedTarget.type}:${f.linkedTarget.id}`
@@ -3648,9 +3747,13 @@ function alarmLabelOf(focus) {
 }
 
 function renderClockSidebar() {
-  const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
+  const sub =
+    state.focus.subtab === 'timer' || state.focus.subtab === 'stopwatch'
+      ? state.focus.subtab
+      : 'focus';
   const runningTimers = countRunningTimers();
   const focusRunning = !!(activeSession && !activeSession.paused);
+  const swRunning = !!stopwatch.running;
 
   // Sub-navegação interna do módulo Relógio (a barra lateral agora pertence ao hub "Rabitures").
   return `
@@ -3674,6 +3777,16 @@ function renderClockSidebar() {
         </svg>
         <span>Temporizador</span>
         ${runningTimers > 0 ? `<span class="clock-nav-badge" title="Temporizadores ativos">${runningTimers}</span>` : ''}
+      </button>
+
+      <button type="button" role="tab" class="clock-subnav-item ${sub === 'stopwatch' ? 'active' : ''}" id="clk-nav-stopwatch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="10" y1="2" x2="14" y2="2"></line>
+          <line x1="12" y1="14" x2="15" y2="11"></line>
+          <circle cx="12" cy="14" r="8"></circle>
+        </svg>
+        <span>Cronômetro</span>
+        ${swRunning ? '<span class="clock-nav-badge" title="Cronômetro rodando">●</span>' : ''}
       </button>
     </div>
   `;
@@ -3789,11 +3902,44 @@ function renderLeftCardContent() {
 
   const hideTime = !!state.focus.hideTime;
   const centerHtml = hideTime
-    ? `<div class="timer-hidden-anim ${isBreak ? 'is-break' : ''}" id="clk-hidden-anim" role="img" aria-label="Tempo oculto">
-          <span class="tha-ring r1"></span>
-          <span class="tha-ring r2"></span>
-          <span class="tha-ring r3"></span>
-          <span class="tha-core"></span>
+    ? `<div class="timer-hidden-anim ${isBreak ? 'is-break' : ''}" id="clk-hidden-anim" role="img" aria-label="Coelhinho Rabitu animado (tempo oculto)">
+          <svg class="bunny-svg" viewBox="0 0 120 110" aria-hidden="true">
+            <ellipse class="bunny-shadow" cx="58" cy="98" rx="28" ry="6" fill="rgba(10,78,60,0.22)"/>
+            <g class="bunny-body">
+              <!-- Orelha esquerda -->
+              <g class="bunny-ear-l">
+                <ellipse cx="47" cy="25" rx="8.5" ry="20" transform="rotate(-12 47 25)" fill="#0a4e3c"/>
+                <ellipse cx="47" cy="26" rx="4.5" ry="13.5" transform="rotate(-12 47 26)" fill="#aaf0cf"/>
+              </g>
+              <!-- Orelha direita -->
+              <g class="bunny-ear-r">
+                <ellipse cx="66" cy="24" rx="8.5" ry="20" transform="rotate(14 66 24)" fill="#13b67f"/>
+                <ellipse cx="66" cy="25" rx="4.5" ry="13.5" transform="rotate(14 66 25)" fill="#aaf0cf"/>
+              </g>
+              <!-- Rabinho fofo -->
+              <circle cx="33" cy="75" r="8" fill="#aaf0cf"/>
+              <!-- Corpo -->
+              <ellipse cx="55" cy="72" rx="21" ry="18" fill="#0a4e3c"/>
+              <ellipse cx="58" cy="74" rx="12" ry="12" fill="#13b67f" opacity="0.45"/>
+              <!-- Cabeça -->
+              <circle cx="60" cy="49" r="18" fill="#0a4e3c"/>
+              <!-- Olho brilhante -->
+              <circle cx="67" cy="46" r="3.1" fill="#ffffff"/>
+              <circle cx="68" cy="45.2" r="1.1" fill="#081310"/>
+              <!-- Bochecha e focinho -->
+              <ellipse cx="64" cy="53" rx="3.4" ry="2.2" fill="#aaf0cf" opacity="0.8"/>
+              <path d="M74 50.5c1.5 0 2.5 1 2 2.2-.5 1-2.5 1.2-3.5.3-.7-.7-.3-2.5 1.5-2.5Z" fill="#aaf0cf"/>
+              <!-- Patinhas -->
+              <ellipse cx="46" cy="87" rx="8" ry="5" fill="#13b67f"/>
+              <ellipse cx="64" cy="87" rx="8" ry="5" fill="#13b67f"/>
+              <!-- Cenoura mastigando -->
+              <g class="bunny-carrot">
+                <path d="M75 56 L96 47 L92 61 Z" fill="#f97316"/>
+                <path d="M81 54 L83 58 M87 51.5 L89 55.5" stroke="#c2410c" stroke-width="1.4" stroke-linecap="round"/>
+                <path d="M95 51 C99 46 103 47 101 51 M95 53 C100 52 103 55 99 56" stroke="#13b67f" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+              </g>
+            </g>
+          </svg>
         </div>`
     : `<strong class="timer-digits" id="clk-digits">${formatCountdown(remainingSec)}</strong>`;
 
@@ -4068,6 +4214,101 @@ function isClockModuleOpen() {
   );
 }
 
+function renderStopwatchView() {
+  const ms = getStopwatchElapsedMs();
+  const fmt = formatStopwatch(ms);
+  const secRatio = (ms % 60000) / 60000;
+  const dashOffset = TIMER_CIRC * (1 - secRatio);
+  const hasElapsed = ms > 0;
+  const canLapOrReset = stopwatch.running || hasElapsed;
+
+  let fastestIdx = -1;
+  let slowestIdx = -1;
+  if (stopwatch.laps.length >= 2) {
+    let minLap = Infinity;
+    let maxLap = -1;
+    stopwatch.laps.forEach((l) => {
+      if (l.lapMs < minLap) {
+        minLap = l.lapMs;
+        fastestIdx = l.index;
+      }
+      if (l.lapMs > maxLap) {
+        maxLap = l.lapMs;
+        slowestIdx = l.index;
+      }
+    });
+  }
+
+  const lapsHtml = stopwatch.laps.length
+    ? [...stopwatch.laps]
+        .reverse()
+        .map((l) => {
+          const badge =
+            l.index === fastestIdx
+              ? '<span class="sw-tag fast">Mais rápida</span>'
+              : l.index === slowestIdx
+                ? '<span class="sw-tag slow">Mais lenta</span>'
+                : '';
+          return `<div class="sw-lap-row">
+            <span class="sw-lap-num">Volta ${l.index} ${badge}</span>
+            <span class="sw-lap-split">+${formatStopwatch(l.lapMs).full}</span>
+            <strong class="sw-lap-total">${formatStopwatch(l.totalMs).full}</strong>
+          </div>`;
+        })
+        .join('')
+    : '<p class="sw-laps-empty">Clique em <b>🏁 Volta</b> durante a contagem para registrar parciais.</p>';
+
+  return `
+    <div class="sw-wrap">
+      <div class="clock-card sw-card">
+        <div class="clock-card-top">
+          <span class="clock-card-title">Cronômetro</span>
+          <span class="sw-status-pill ${stopwatch.running ? 'is-running' : ''}">${stopwatch.running ? '● Em execução' : hasElapsed ? 'Pausado' : 'Pronto'}</span>
+        </div>
+
+        <div class="sw-main">
+          <div class="timer-ring-wrap sw-ring-wrap">
+            <svg class="timer-ring-svg" viewBox="0 0 224 224">
+              <circle class="timer-ring-bg" cx="112" cy="112" r="${TIMER_RADIUS}"></circle>
+              <circle
+                class="timer-ring-fg"
+                id="sw-ring-arc"
+                cx="112"
+                cy="112"
+                r="${TIMER_RADIUS}"
+                stroke-dasharray="${TIMER_CIRC}"
+                stroke-dashoffset="${dashOffset}"
+              ></circle>
+            </svg>
+            <div class="timer-center">
+              <div class="sw-digits-row">
+                <strong class="sw-digits" id="sw-digits">${fmt.main}</strong><span class="sw-cs" id="sw-cs">.${fmt.cs}</span>
+              </div>
+              <span class="timer-sub">${stopwatch.running ? 'Contando tempo' : hasElapsed ? 'Pausado' : 'Toque em Iniciar'}</span>
+            </div>
+          </div>
+
+          <div class="timer-controls">
+            <button type="button" class="timer-btn primary" id="sw-toggle-btn">
+              ${stopwatch.running ? '⏸ Pausar' : hasElapsed ? '▶ Continuar' : '▶ Iniciar'}
+            </button>
+            <button type="button" class="timer-btn" id="sw-lap-btn" ${!canLapOrReset ? 'disabled' : ''}>
+              🏁 Volta
+            </button>
+            <button type="button" class="timer-btn danger" id="sw-reset-btn" ${!canLapOrReset ? 'disabled' : ''}>
+              ↺ Zerar
+            </button>
+          </div>
+        </div>
+
+        <div class="sw-laps" id="sw-laps-list">
+          ${lapsHtml}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 /**
  * Renderiza o módulo Relógio dentro da área de conteúdo do hub (#hub-content).
  * Se o Relógio não estiver visível (outra aba/módulo), apenas atualiza o timer flutuante.
@@ -4079,12 +4320,15 @@ function drawClock() {
     return;
   }
 
-  const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
+  const sub =
+    state.focus.subtab === 'timer' || state.focus.subtab === 'stopwatch'
+      ? state.focus.subtab
+      : 'focus';
 
   mount.innerHTML = `
     <div class="clock-module">
       ${renderClockSidebar()}
-      ${sub === 'timer' ? renderTimersView() : renderFocusView()}
+      ${sub === 'timer' ? renderTimersView() : sub === 'stopwatch' ? renderStopwatchView() : renderFocusView()}
     </div>
   `;
 
@@ -4273,11 +4517,21 @@ function deleteTimerFromModal() {
 }
 
 function bindClockViewEvents() {
-  // Painel lateral de navegação (Sessões de concentração <-> Temporizador)
+  // Painel lateral de navegação (Sessões de concentração <-> Temporizador <-> Cronômetro)
   const navFocus = $('clk-nav-focus');
   const navTimer = $('clk-nav-timer');
+  const navSw = $('clk-nav-stopwatch');
   if (navFocus) navFocus.onclick = () => switchClockSubtab('focus');
   if (navTimer) navTimer.onclick = () => switchClockSubtab('timer');
+  if (navSw) navSw.onclick = () => switchClockSubtab('stopwatch');
+
+  // Eventos da sub-aba Cronômetro
+  const swToggle = $('sw-toggle-btn');
+  const swLap = $('sw-lap-btn');
+  const swReset = $('sw-reset-btn');
+  if (swToggle) swToggle.onclick = toggleStopwatch;
+  if (swLap) swLap.onclick = lapStopwatch;
+  if (swReset) swReset.onclick = resetStopwatch;
 
   // Eventos da aba Sessões de concentração
   const incBtn = $('clk-inc');
@@ -4376,7 +4630,10 @@ let floatSig = '';
 
 function collectFloatItems() {
   const clockOpen = isClockModuleOpen();
-  const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
+  const sub =
+    state.focus.subtab === 'timer' || state.focus.subtab === 'stopwatch'
+      ? state.focus.subtab
+      : 'focus';
   const items = [];
 
   // Na própria aba Relógio o tempo já aparece grande na tela; o flutuante evita a duplicação.
@@ -4409,6 +4666,16 @@ function collectFloatItems() {
       }
     });
   }
+  if (stopwatch.running && !(clockOpen && sub === 'stopwatch')) {
+    items.push({
+      key: 'stopwatch',
+      kind: 'stopwatch',
+      label: 'Cronômetro',
+      text: formatStopwatch(getStopwatchElapsedMs()).main,
+      paused: false,
+      isBreak: false,
+    });
+  }
   return items;
 }
 
@@ -4439,12 +4706,14 @@ function updateFloatingTimer() {
         e.stopPropagation();
         const key = tog.dataset.ftToggle;
         if (key === 'session') togglePauseSession();
+        else if (key === 'stopwatch') toggleStopwatch();
         else toggleTimer(key.slice(2));
         return;
       }
       const item = e.target.closest('[data-ft-open]');
       if (item) {
-        state.focus.subtab = item.dataset.ftOpen === 'timer' ? 'timer' : 'focus';
+        const k = item.dataset.ftOpen;
+        state.focus.subtab = k === 'timer' || k === 'stopwatch' ? k : 'focus';
         saveFocus();
         // Garante que o módulo Relógio esteja ativo no hub (mesmo que tenha sido removido da barra).
         if (!state.hub.enabled.includes('clock')) state.hub.enabled.unshift('clock');
@@ -4859,6 +5128,11 @@ function drawDots() {
     ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((w) => `<b>${w}</b>`).join('') +
     '<span></span>'.repeat(dow(ms));
 
+  const ICE_SVG =
+    '<svg class="dot-icicles" viewBox="0 0 36 16" aria-hidden="true">' +
+    '<path d="M2 0h32v3.5c-2.2 0-3.2 7.5-4.4 7.5s-2.2-6.5-4-6.5-2.6 10.5-4.2 10.5-2.6-9-4.5-9-2.8 6.5-4.4 6.5-2.4-7.5-4.2-7.5-2.2 4.5-3.6 4.5S3.8 3.5 2 3.5Z" fill="currentColor"/>' +
+    '</svg>';
+
   for (let i = 0; i < D; i++) {
     const n = ms + i;
     const k = keyOf(n);
@@ -4866,7 +5140,12 @@ function drawDots() {
     const x = !on && fs.has(k);
     const paused = !on && !x && isHabitPausedOnDay(h, n);
     if (on) c++;
-    g += `<span class="dot ${on ? 'on' : ''} ${x ? 'x' : ''} ${paused ? 'paused' : ''} ${n > t ? 'fut' : ''} ${n === t ? 't' : ''}" title="${fmtD(n)}${paused ? ' (Pausado)' : ''}">${x ? '✕' : paused ? '⏸' : i + 1}</span>`;
+    const inner = x
+      ? '✕'
+      : paused
+        ? `${ICE_SVG}<span class="dot-ice-num">${i + 1}</span>`
+        : i + 1;
+    g += `<span class="dot ${on ? 'on' : ''} ${x ? 'x' : ''} ${paused ? 'paused' : ''} ${n > t ? 'fut' : ''} ${n === t ? 't' : ''}" title="${fmtD(n)}${paused ? ' (Congelado / Pausado)' : ''}">${inner}</span>`;
   }
 
   $('pname').textContent = h.name;
@@ -5277,6 +5556,134 @@ function calcYearSummary(goals, year) {
   return { total, done, avg, pct: total ? Math.round((done / total) * 100) : 0 };
 }
 
+/** Catálogo de modelos/categorias disponíveis na janela flutuante de criação de metas. */
+const GOAL_TEMPLATES = [
+  { id: 'finance',  label: 'Meta financeira',       icon: '💰', mode: 'finance',  unit: 'R$',      color: '#13b67f', placeholder: 'Ex.: Reserva de emergência, Viagem' },
+  { id: 'books',    label: 'Livros & leitura',      icon: '📚', mode: 'count',    unit: 'livros',  color: '#7c3aed', placeholder: 'Ex.: Ler 12 livros no ano' },
+  { id: 'career',   label: 'Objetivo profissional', icon: '💼', mode: 'progress', unit: '%',       color: '#0284c7', placeholder: 'Ex.: Certificação, Promoção, Portfólio' },
+  { id: 'personal', label: 'Objetivo pessoal',      icon: '🌱', mode: 'progress', unit: '%',       color: '#0a4e3c', placeholder: 'Ex.: Aprender inglês, Meditar todo mês' },
+  { id: 'health',   label: 'Saúde & fitness',       icon: '🏋️', mode: 'count',    unit: 'treinos', color: '#f59e0b', placeholder: 'Ex.: 150 treinos no ano, Correr 200 km' },
+  { id: 'custom',   label: 'Personalizada',         icon: '✨', mode: 'count',    unit: 'itens',   color: '#ec4899', placeholder: 'Ex.: Assistir 20 aulas, Concluir 5 projetos' },
+];
+
+/**
+ * Migra metas antigas de `finance` e `year` para o módulo unificado `goals` sem duplicar nem apagar dados.
+ * @param {Record<string, any>} hubData
+ * @returns {Array} Lista unificada em `hubData.goals`
+ */
+function migrateLegacyGoals(hubData) {
+  if (!hubData || typeof hubData !== 'object') return [];
+  if (!Array.isArray(hubData.goals)) hubData.goals = [];
+  const existing = new Set(hubData.goals.map((g) => g && g.id));
+  const curYear = new Date().getFullYear();
+
+  if (Array.isArray(hubData.finance)) {
+    for (const f of hubData.finance) {
+      if (!f || !f.id || existing.has(f.id)) continue;
+      hubData.goals.push({
+        id: f.id,
+        category: 'finance',
+        mode: 'finance',
+        icon: '💰',
+        color: '#13b67f',
+        name: f.name || 'Meta financeira',
+        target: +f.target || 0,
+        saved: +f.saved || 0,
+        deadline: f.deadline || '',
+        year: f.deadline ? Number(String(f.deadline).slice(0, 4)) || curYear : curYear,
+        log: Array.isArray(f.log) ? f.log : [],
+      });
+      existing.add(f.id);
+    }
+  }
+  if (Array.isArray(hubData.year)) {
+    for (const y of hubData.year) {
+      if (!y || !y.id || existing.has(y.id)) continue;
+      hubData.goals.push({
+        id: y.id,
+        category: 'personal',
+        mode: 'progress',
+        icon: '🎯',
+        color: '#0a4e3c',
+        name: y.text || 'Meta do ano',
+        progress: Math.min(100, Math.max(0, Math.round(+y.progress || 0))),
+        year: +y.year || curYear,
+        deadline: '',
+      });
+      existing.add(y.id);
+    }
+  }
+  return hubData.goals;
+}
+
+/**
+ * Calcula progresso unificado para qualquer tipo de meta ('finance' | 'count' | 'progress').
+ * @param {object} goal
+ * @param {number} [today]
+ */
+function calcUnifiedGoalStats(goal, today = todayN()) {
+  if (!goal) return { pct: 0, done: false, current: 0, target: 100, remaining: 100, perMonth: 0, daysLeft: null, overdue: false };
+  if (goal.mode === 'finance') {
+    const p = calcGoalProgress(goal, today);
+    return { ...p, current: p.saved };
+  }
+  if (goal.mode === 'count') {
+    const target = Math.max(1, Math.round(+goal.target || 1));
+    const current = Math.max(0, Math.round(+goal.current || 0));
+    const remaining = Math.max(0, target - current);
+    const pct = Math.min(100, Math.round((current / target) * 100));
+    const done = current >= target;
+    const deadlineN = goal.deadline ? parseKey(goal.deadline) : NaN;
+    const hasDl = Number.isFinite(deadlineN);
+    const daysLeft = hasDl ? deadlineN - today : null;
+    return { pct, done, current, target, remaining, perMonth: 0, daysLeft, overdue: hasDl && daysLeft < 0 && !done };
+  }
+  const pct = Math.min(100, Math.max(0, Math.round(+goal.progress || 0)));
+  const done = pct >= 100;
+  const deadlineN = goal.deadline ? parseKey(goal.deadline) : NaN;
+  const hasDl = Number.isFinite(deadlineN);
+  const daysLeft = hasDl ? deadlineN - today : null;
+  return { pct, done, current: pct, target: 100, remaining: 100 - pct, perMonth: 0, daysLeft, overdue: hasDl && daysLeft < 0 && !done };
+}
+
+/**
+ * Calcula o resumo agregado das metas unificadas (com filtro opcional de categoria e ano).
+ * @param {Array} goals
+ * @param {{category?: string, year?: number|string}} [filters]
+ * @param {number} [today]
+ */
+function calcUnifiedGoalsSummary(goals, filters = {}, today = todayN()) {
+  const cat = filters.category || 'all';
+  const yr = filters.year && filters.year !== 'all' ? Number(filters.year) : null;
+  const list = (Array.isArray(goals) ? goals : []).filter((g) => {
+    if (!g) return false;
+    if (cat !== 'all' && g.category !== cat) return false;
+    if (yr && +g.year !== yr) return false;
+    return true;
+  });
+  let done = 0;
+  let sumPct = 0;
+  let financeSaved = 0;
+  let financeTarget = 0;
+  for (const g of list) {
+    const s = calcUnifiedGoalStats(g, today);
+    if (s.done) done++;
+    sumPct += s.pct;
+    if (g.mode === 'finance') {
+      financeTarget += Math.max(0, +g.target || 0);
+      financeSaved += Math.min(Math.max(0, +g.saved || 0), Math.max(0, +g.target || 0));
+    }
+  }
+  return {
+    filtered: list,
+    total: list.length,
+    done,
+    avgPct: list.length ? Math.round(sumPct / list.length) : 0,
+    financeSaved,
+    financeTarget,
+  };
+}
+
 /**
  * Lembretes (tarefas com data + hora) que já venceram e ainda não foram avisados.
  * @param {Array<{done?: boolean, due?: string, time?: string, notified?: boolean}>} todos
@@ -5442,86 +5849,303 @@ function mountQuit(root, ctx) {
 }
 
 /* ==========================================================================
-   4. MÓDULO: METAS FINANCEIRAS
+   4. MÓDULO UNIFICADO: METAS (Financeiras, Livros, Profissional, Pessoal, Saúde, Personalizadas)
    ========================================================================== */
 
-function mountFinance(root, ctx) {
-  const list = hubList('finance');
-  const today = todayN();
-  const totalTarget = list.reduce((a, g) => a + (+g.target || 0), 0);
-  const totalSaved = list.reduce((a, g) => a + Math.min(+g.saved || 0, +g.target || 0), 0);
+let goalsCatFilter = 'all';
+let goalsYearFilter = 'all';
+let goalsModalRerender = null;
+let goalsModalTemplateId = 'finance';
 
-  const cards = list
-    .map((g) => {
-      const p = calcGoalProgress(g, today);
-      let deadlineTxt = '';
-      if (g.deadline) {
-        deadlineTxt = p.done
-          ? `Prazo: ${hubDateLabel(g.deadline)}`
-          : p.overdue
-            ? `<span class="hub-bad">Prazo vencido em ${hubDateLabel(g.deadline)}</span>`
-            : `Prazo: ${hubDateLabel(g.deadline)} (${p.daysLeft} ${p.daysLeft === 1 ? 'dia' : 'dias'})`;
+function updateGoalModalFields() {
+  const tpl = GOAL_TEMPLATES.find((t) => t.id === goalsModalTemplateId) || GOAL_TEMPLATES[0];
+  const isCustom = tpl.id === 'custom';
+  const modeWrap = $('mg-mode-wrap');
+  const modeSel = $('mg-mode');
+  if (modeWrap) modeWrap.style.display = isCustom ? '' : 'none';
+  const activeMode = isCustom && modeSel ? modeSel.value : tpl.mode;
+
+  const finBox = $('mg-fin-fields');
+  const cntBox = $('mg-cnt-fields');
+  if (finBox) finBox.style.display = activeMode === 'finance' ? '' : 'none';
+  if (cntBox) cntBox.style.display = activeMode === 'count' ? '' : 'none';
+
+  const nameInp = $('mg-name');
+  if (nameInp) nameInp.placeholder = tpl.placeholder;
+
+  const unitInp = $('mg-unit');
+  if (unitInp && !isCustom) unitInp.value = tpl.unit;
+
+  const iconInp = $('mg-icon');
+  if (iconInp && !isCustom) iconInp.value = tpl.icon;
+
+  const typesEl = $('mg-types');
+  if (typesEl) {
+    typesEl.querySelectorAll('[data-tpl]').forEach((btn) => {
+      const on = btn.dataset.tpl === tpl.id;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-checked', String(on));
+    });
+  }
+}
+
+function openNewGoalModal(rerenderCb) {
+  const dlg = $('mgoal-dlg');
+  if (!dlg) return;
+  goalsModalRerender = rerenderCb;
+  goalsModalTemplateId = goalsCatFilter !== 'all' ? goalsCatFilter : 'finance';
+
+  const typesEl = $('mg-types');
+  if (typesEl) {
+    typesEl.innerHTML = GOAL_TEMPLATES.map(
+      (t) => `<button type="button" role="radio" class="mg-type-card ${t.id === goalsModalTemplateId ? 'active' : ''}" data-tpl="${esc(t.id)}">
+        <span class="mg-type-ico">${t.icon}</span>
+        <strong>${esc(t.label)}</strong>
+      </button>`
+    ).join('');
+    typesEl.onclick = (e) => {
+      const b = e.target.closest('[data-tpl]');
+      if (!b) return;
+      goalsModalTemplateId = b.dataset.tpl;
+      const tpl = GOAL_TEMPLATES.find((t) => t.id === goalsModalTemplateId) || GOAL_TEMPLATES[0];
+      if ($('mg-mode')) $('mg-mode').value = tpl.mode;
+      if ($('mg-unit')) $('mg-unit').value = tpl.unit;
+      if ($('mg-icon')) $('mg-icon').value = tpl.icon;
+      updateGoalModalFields();
+    };
+  }
+
+  $('mg-name').value = '';
+  $('mg-target-fin').value = '';
+  $('mg-saved-fin').value = '';
+  $('mg-target-cnt').value = goalsModalTemplateId === 'books' ? '12' : '10';
+  $('mg-year').value = String(goalsYearFilter !== 'all' ? goalsYearFilter : new Date().getFullYear());
+  $('mg-deadline').value = '';
+  $('mgerr').textContent = '';
+
+  const tpl = GOAL_TEMPLATES.find((t) => t.id === goalsModalTemplateId) || GOAL_TEMPLATES[0];
+  if ($('mg-mode')) {
+    $('mg-mode').value = tpl.mode;
+    $('mg-mode').onchange = updateGoalModalFields;
+  }
+  updateGoalModalFields();
+
+  $('mgclose').onclick = () => dlg.close();
+  $('mgcancel').onclick = () => dlg.close();
+  $('mgok').onclick = () => {
+    const chosen = GOAL_TEMPLATES.find((t) => t.id === goalsModalTemplateId) || GOAL_TEMPLATES[0];
+    const name = $('mg-name').value.trim();
+    const mode = chosen.id === 'custom' ? $('mg-mode').value : chosen.mode;
+    const icon = (chosen.id === 'custom' ? $('mg-icon').value.trim() : chosen.icon) || chosen.icon;
+    const year = Math.max(2020, Math.min(2100, Math.round(+$('mg-year').value) || new Date().getFullYear()));
+    const deadline = $('mg-deadline').value || '';
+
+    if (!name) {
+      $('mgerr').textContent = 'Dê um nome para sua meta.';
+      $('mg-name').focus();
+      return;
+    }
+
+    const goal = {
+      id: 'g-' + uid(),
+      category: chosen.id,
+      mode,
+      icon,
+      color: chosen.color,
+      name: name.slice(0, 90),
+      year,
+      deadline,
+    };
+
+    if (mode === 'finance') {
+      const target = Math.round((+$('mg-target-fin').value || 0) * 100) / 100;
+      const saved = Math.max(0, Math.round((+$('mg-saved-fin').value || 0) * 100) / 100);
+      if (!(target > 0)) {
+        $('mgerr').textContent = 'Informe o valor alvo em R$ (maior que zero).';
+        $('mg-target-fin').focus();
+        return;
       }
-      const hint =
-        !p.done && p.perMonth > 0
-          ? `<p class="hub-muted">Guardando <b>${hubMoney(p.perMonth)}</b> por mês você chega lá a tempo.</p>`
-          : '';
-      const lastMoves = (g.log || [])
-        .slice(-3)
-        .reverse()
-        .map((m) => `<li><span>${hubDateLabel(m.k)}</span><b class="${m.amount >= 0 ? 'hub-good' : 'hub-bad'}">${m.amount >= 0 ? '+' : '−'} ${hubMoney(Math.abs(m.amount))}</b></li>`)
-        .join('');
-      return `<article class="hub-card fin-card ${p.done ? 'is-done' : ''}" data-id="${esc(g.id)}">
+      goal.target = target;
+      goal.saved = saved;
+      goal.log = saved > 0 ? [{ k: hubTodayKey(), amount: saved }] : [];
+    } else if (mode === 'count') {
+      const target = Math.max(1, Math.round(+$('mg-target-cnt').value || 0));
+      const unit = ($('mg-unit').value || chosen.unit || 'itens').trim().slice(0, 20);
+      if (!(target > 0)) {
+        $('mgerr').textContent = 'Informe uma quantidade alvo maior que zero.';
+        $('mg-target-cnt').focus();
+        return;
+      }
+      goal.target = target;
+      goal.current = 0;
+      goal.unit = unit;
+    } else {
+      goal.progress = 0;
+    }
+
+    const list = migrateLegacyGoals(state.hub.data);
+    list.unshift(goal);
+    saveHub();
+    dlg.close();
+    if (goalsModalRerender) goalsModalRerender();
+  };
+
+  dlg.showModal();
+  $('mg-name').focus();
+}
+
+function mountGoals(root, ctx) {
+  const list = migrateLegacyGoals(state.hub.data);
+  const today = todayN();
+  const curYear = new Date().getFullYear();
+  const years = Array.from(new Set([curYear, ...list.map((g) => +g.year || curYear)])).sort((a, b) => b - a);
+  const sum = calcUnifiedGoalsSummary(list, { category: goalsCatFilter, year: goalsYearFilter }, today);
+
+  const catLabel = (cid) => (GOAL_TEMPLATES.find((t) => t.id === cid) || { label: 'Meta' }).label;
+
+  const cards = sum.filtered
+    .map((g) => {
+      const s = calcUnifiedGoalStats(g, today);
+      let dlTxt = '';
+      if (g.deadline) {
+        dlTxt = s.done
+          ? `Prazo: ${hubDateLabel(g.deadline)}`
+          : s.overdue
+            ? `<span class="hub-bad">Prazo vencido (${hubDateLabel(g.deadline)})</span>`
+            : `Prazo: ${hubDateLabel(g.deadline)} (${s.daysLeft}d)`;
+      }
+
+      let bodyHtml = '';
+      if (g.mode === 'finance') {
+        const hint =
+          !s.done && s.perMonth > 0
+            ? `<p class="hub-muted">Guardando <b>${hubMoney(s.perMonth)}</b>/mês você chega lá a tempo.</p>`
+            : '';
+        const lastMoves = (g.log || [])
+          .slice(-3)
+          .reverse()
+          .map((m) => `<li><span>${hubDateLabel(m.k)}</span><b class="${m.amount >= 0 ? 'hub-good' : 'hub-bad'}">${m.amount >= 0 ? '+' : '−'} ${hubMoney(Math.abs(m.amount))}</b></li>`)
+          .join('');
+        bodyHtml = `
+          <div class="fin-values"><strong>${hubMoney(s.current)}</strong><span>de ${hubMoney(s.target)} · ${s.pct}%</span></div>
+          <div class="hub-progress"><i style="width:${s.pct}%"></i></div>
+          <p class="hub-muted">${s.done ? 'Meta alcançada! 🎉' : `Faltam <b>${hubMoney(s.remaining)}</b>`}${dlTxt ? ' · ' + dlTxt : ''}</p>
+          ${hint}
+          <div class="hub-row fin-move">
+            <input type="number" min="0" step="0.01" placeholder="Valor (R$)" data-f="amount" aria-label="Valor">
+            <button type="button" class="hub-btn primary" data-act="deposit">Depositar</button>
+            <button type="button" class="hub-btn" data-act="withdraw">Retirar</button>
+          </div>
+          ${lastMoves ? `<ul class="fin-log">${lastMoves}</ul>` : ''}`;
+      } else if (g.mode === 'count') {
+        const unit = esc(g.unit || 'itens');
+        bodyHtml = `
+          <div class="fin-values"><strong>${s.current} / ${s.target} <small style="font-size:14px;font-weight:600;color:var(--mute)">${unit}</small></strong><span>${s.pct}% concluído</span></div>
+          <div class="hub-progress"><i style="width:${s.pct}%"></i></div>
+          <p class="hub-muted">${s.done ? 'Objetivo concluído! 🎉' : `Faltam <b>${s.remaining}</b> ${unit}`}${dlTxt ? ' · ' + dlTxt : ''}</p>
+          <div class="hub-row fin-move">
+            <button type="button" class="hub-btn" data-act="dec">− 1</button>
+            <button type="button" class="hub-btn primary" data-act="inc">+ 1 ${unit}</button>
+          </div>`;
+      } else {
+        bodyHtml = `
+          <div class="fin-values"><strong>${s.pct}%</strong><span>${s.done ? 'Concluída 🎉' : 'Em andamento'}${dlTxt ? ' · ' + dlTxt : ''}</span></div>
+          <div class="hub-progress"><i style="width:${s.pct}%"></i></div>
+          <div class="mg-range-row">
+            <label class="mg-chk-lbl"><input type="checkbox" data-act="toggle" ${s.done ? 'checked' : ''}> Concluída</label>
+            <input type="range" min="0" max="100" step="5" value="${s.pct}" data-act="range" aria-label="Progresso da meta">
+          </div>`;
+      }
+
+      return `<article class="hub-card fin-card mg-card ${s.done ? 'is-done' : ''}" data-id="${esc(g.id)}">
         <header class="hub-card-head">
-          <h3 title="${esc(g.name)}">${esc(g.name)} ${p.done ? '🎉' : ''}</h3>
+          <h3 title="${esc(g.name)}"><span class="mg-card-ico">${esc(g.icon || '🎯')}</span> ${esc(g.name)}</h3>
           <div class="hub-card-actions">
+            <span class="mg-cat-tag">${esc(catLabel(g.category))} · ${g.year || curYear}</span>
             <button type="button" class="hub-icon-btn" data-act="del" title="Excluir" aria-label="Excluir">✕</button>
           </div>
         </header>
-        <div class="fin-values"><strong>${hubMoney(p.saved)}</strong><span>de ${hubMoney(p.target)} · ${p.pct}%</span></div>
-        <div class="hub-progress"><i style="width:${p.pct}%"></i></div>
-        <p class="hub-muted">${p.done ? 'Meta concluída!' : `Faltam <b>${hubMoney(p.remaining)}</b>`}${deadlineTxt ? ' · ' + deadlineTxt : ''}</p>
-        ${hint}
-        <div class="hub-row fin-move">
-          <input type="number" min="0" step="0.01" placeholder="Valor (R$)" data-f="amount" aria-label="Valor">
-          <button type="button" class="hub-btn primary" data-act="deposit">Depositar</button>
-          <button type="button" class="hub-btn" data-act="withdraw">Retirar</button>
-        </div>
-        ${lastMoves ? `<ul class="fin-log">${lastMoves}</ul>` : ''}
+        ${bodyHtml}
       </article>`;
     })
     .join('');
 
+  const catChips = [
+    { id: 'all', label: 'Todas', icon: '🎯' },
+    ...GOAL_TEMPLATES.map((t) => ({ id: t.id, label: t.label, icon: t.icon })),
+  ]
+    .map(
+      (c) => `<button type="button" class="todo-tab ${goalsCatFilter === c.id ? 'active' : ''}" data-gcat="${esc(c.id)}">${c.icon} ${esc(c.label)}</button>`
+    )
+    .join('');
+
+  const yearOpts =
+    `<option value="all" ${goalsYearFilter === 'all' ? 'selected' : ''}>Todos os anos</option>` +
+    years.map((y) => `<option value="${y}" ${String(goalsYearFilter) === String(y) ? 'selected' : ''}>${y}</option>`).join('');
+
   root.innerHTML = `<div class="hub-wrap">
-    ${hubHead('Metas financeiras', 'Defina quanto quer juntar, acompanhe os depósitos e veja quanto guardar por mês.')}
-    ${list.length ? `<div class="hub-summary"><span>Total guardado</span><strong>${hubMoney(totalSaved)}</strong><span>de ${hubMoney(totalTarget)}</span></div>` : ''}
-    <form class="hub-form" id="fin-form">
-      <input type="text" id="fin-name" maxlength="40" placeholder="Ex.: Viagem, Reserva de emergência" autocomplete="off" required>
-      <input type="number" id="fin-target" min="1" step="0.01" placeholder="Meta (R$)" required>
-      <label class="hub-inline">Prazo <input type="date" id="fin-deadline" min="${hubTodayKey()}"></label>
-      <button type="submit" class="hub-btn primary">＋ Adicionar meta</button>
-    </form>
-    <div class="hub-grid">${cards || hubEmpty('Nenhuma meta financeira ainda. Crie a primeira acima!')}</div>
+    <div class="mg-top-bar">
+      ${hubHead('Metas', 'Reúna metas financeiras, livros, objetivos profissionais e pessoais em um só lugar.')}
+      <button type="button" class="hub-btn primary mg-new-btn" id="mg-open-new">＋ Nova meta</button>
+    </div>
+
+    <div class="hub-summary" id="mg-summary">
+      <span>Concluídas</span><strong>${sum.done} de ${sum.total}</strong>
+      <span>Progresso médio: ${sum.avgPct}%</span>
+      ${sum.financeTarget > 0 ? `<span>· Financeiro: <b>${hubMoney(sum.financeSaved)}</b> / ${hubMoney(sum.financeTarget)}</span>` : ''}
+      <div class="hub-progress wide"><i style="width:${sum.avgPct}%"></i></div>
+    </div>
+
+    <div class="mg-filters">
+      <div class="todo-tabs" id="mg-cat-tabs">${catChips}</div>
+      <select class="sel" id="mg-year-filter" aria-label="Filtrar por ano">${yearOpts}</select>
+    </div>
+
+    <div class="hub-grid" id="mg-grid">${cards || hubEmpty('Nenhuma meta cadastrada neste filtro. Clique em "＋ Nova meta" acima!')}</div>
   </div>`;
 
-  root.querySelector('#fin-form').onsubmit = (e) => {
-    e.preventDefault();
-    const name = root.querySelector('#fin-name').value.trim();
-    const target = +root.querySelector('#fin-target').value;
-    const deadline = root.querySelector('#fin-deadline').value || '';
-    if (!name || !(target > 0)) return;
-    list.push({ id: 'f-' + uid(), name: name.slice(0, 40), target, saved: 0, deadline, log: [] });
-    saveHub();
+  root.querySelector('#mg-open-new').onclick = () => openNewGoalModal(ctx.rerender);
+  root.querySelector('#mg-cat-tabs').onclick = (e) => {
+    const b = e.target.closest('[data-gcat]');
+    if (!b) return;
+    goalsCatFilter = b.dataset.gcat;
+    ctx.rerender();
+  };
+  root.querySelector('#mg-year-filter').onchange = (e) => {
+    goalsYearFilter = e.target.value;
     ctx.rerender();
   };
 
-  root.querySelector('.hub-grid').onclick = async (e) => {
+  const grid = root.querySelector('#mg-grid');
+  grid.oninput = (e) => {
+    if (e.target.dataset.act !== 'range') return;
+    const card = e.target.closest('[data-id]');
+    const g = card ? list.find((x) => x.id === card.dataset.id) : null;
+    if (!g) return;
+    g.progress = +e.target.value;
+    saveHub();
+    card.querySelector('.fin-values strong').textContent = g.progress + '%';
+    card.querySelector('.hub-progress i').style.width = g.progress + '%';
+    const chk = card.querySelector('[data-act="toggle"]');
+    if (chk) chk.checked = g.progress >= 100;
+    card.classList.toggle('is-done', g.progress >= 100);
+    const s = calcUnifiedGoalsSummary(list, { category: goalsCatFilter, year: goalsYearFilter }, today);
+    const box = root.querySelector('#mg-summary');
+    if (box) {
+      box.querySelector('strong').textContent = `${s.done} de ${s.total}`;
+      box.querySelector('span:nth-of-type(2)').textContent = `Progresso médio: ${s.avgPct}%`;
+      box.querySelector('.hub-progress i').style.width = s.avgPct + '%';
+    }
+  };
+
+  grid.onclick = async (e) => {
     const btn = e.target.closest('[data-act]');
     const card = e.target.closest('[data-id]');
     if (!btn || !card) return;
     const g = list.find((x) => x.id === card.dataset.id);
     if (!g) return;
     const act = btn.dataset.act;
+    if (act === 'range') return;
     if (act === 'del') {
       if (!(await ask(`Excluir a meta "${g.name}"?`))) return;
       list.splice(list.indexOf(g), 1);
@@ -5532,6 +6156,11 @@ function mountFinance(root, ctx) {
       if (!signed) return;
       g.saved = Math.max(0, Math.round(((+g.saved || 0) + signed) * 100) / 100);
       g.log = (g.log || []).concat({ k: hubTodayKey(), amount: signed }).slice(-50);
+    } else if (act === 'inc' || act === 'dec') {
+      const cur = Math.max(0, Math.round(+g.current || 0));
+      g.current = act === 'inc' ? cur + 1 : Math.max(0, cur - 1);
+    } else if (act === 'toggle') {
+      g.progress = btn.checked ? 100 : 0;
     } else {
       return;
     }
@@ -5653,108 +6282,7 @@ function mountNotes(root, ctx) {
 }
 
 /* ==========================================================================
-   6. MÓDULO: METAS DO ANO
-   ========================================================================== */
-
-let yearSel = new Date().getFullYear();
-
-function mountYear(root, ctx) {
-  const all = hubList('year');
-  const goals = all.filter((g) => +g.year === yearSel);
-  const sum = calcYearSummary(all, yearSel);
-
-  const items = goals
-    .map((g) => {
-      const pr = Math.min(100, Math.max(0, Math.round(+g.progress || 0)));
-      return `<li class="yr-item ${pr >= 100 ? 'is-done' : ''}" data-id="${esc(g.id)}">
-        <input type="checkbox" class="yr-check" data-act="toggle" ${pr >= 100 ? 'checked' : ''} aria-label="Concluir meta">
-        <div class="yr-main">
-          <span class="yr-text">${esc(g.text)}</span>
-          <div class="yr-bar"><input type="range" min="0" max="100" step="5" value="${pr}" data-act="range" aria-label="Progresso da meta"><b class="yr-pct">${pr}%</b></div>
-        </div>
-        <button type="button" class="hub-icon-btn" data-act="del" title="Excluir" aria-label="Excluir">✕</button>
-      </li>`;
-    })
-    .join('');
-
-  root.innerHTML = `<div class="hub-wrap">
-    ${hubHead('Metas do ano', 'Liste o que você quer conquistar e atualize o progresso ao longo do ano.')}
-    <div class="yr-nav">
-      <button type="button" class="hub-icon-btn" id="yr-prev" aria-label="Ano anterior">‹</button>
-      <strong id="yr-label">${yearSel}</strong>
-      <button type="button" class="hub-icon-btn" id="yr-next" aria-label="Próximo ano">›</button>
-    </div>
-    <div class="hub-summary" id="yr-summary">
-      <span>Concluídas</span><strong>${sum.done} de ${sum.total}</strong><span>Progresso médio: ${sum.avg}%</span>
-      <div class="hub-progress wide"><i style="width:${sum.avg}%"></i></div>
-    </div>
-    <form class="hub-form" id="yr-form">
-      <input type="text" id="yr-text" maxlength="120" placeholder="Ex.: Ler 12 livros" autocomplete="off" required>
-      <button type="submit" class="hub-btn primary">＋ Adicionar meta</button>
-    </form>
-    ${items ? `<ul class="yr-list">${items}</ul>` : hubEmpty(`Nenhuma meta para ${yearSel}. Adicione a primeira acima!`)}
-  </div>`;
-
-  root.querySelector('#yr-prev').onclick = () => {
-    yearSel--;
-    ctx.rerender();
-  };
-  root.querySelector('#yr-next').onclick = () => {
-    yearSel++;
-    ctx.rerender();
-  };
-  root.querySelector('#yr-form').onsubmit = (e) => {
-    e.preventDefault();
-    const text = root.querySelector('#yr-text').value.trim();
-    if (!text) return;
-    all.push({ id: 'y-' + uid(), year: yearSel, text: text.slice(0, 120), progress: 0 });
-    saveHub();
-    ctx.rerender();
-  };
-
-  const list = root.querySelector('.yr-list');
-  if (!list) return;
-  const refreshSummary = () => {
-    const s = calcYearSummary(all, yearSel);
-    const box = root.querySelector('#yr-summary');
-    box.querySelector('strong').textContent = `${s.done} de ${s.total}`;
-    box.querySelector('span:nth-of-type(2)').textContent = `Progresso médio: ${s.avg}%`;
-    box.querySelector('.hub-progress i').style.width = s.avg + '%';
-  };
-  const goalOf = (el) => {
-    const li = el.closest('[data-id]');
-    return li ? { li, g: all.find((x) => x.id === li.dataset.id) } : { li: null, g: null };
-  };
-  list.oninput = (e) => {
-    if (e.target.dataset.act !== 'range') return;
-    const { li, g } = goalOf(e.target);
-    if (!g) return;
-    g.progress = +e.target.value;
-    li.querySelector('.yr-pct').textContent = g.progress + '%';
-    li.querySelector('.yr-check').checked = g.progress >= 100;
-    li.classList.toggle('is-done', g.progress >= 100);
-    saveHub();
-    refreshSummary();
-  };
-  list.onclick = async (e) => {
-    const act = e.target.dataset.act || (e.target.closest('[data-act]') || { dataset: {} }).dataset.act;
-    const { g } = goalOf(e.target);
-    if (!g) return;
-    if (act === 'toggle') {
-      g.progress = e.target.checked ? 100 : 0;
-    } else if (act === 'del') {
-      if (!(await ask(`Excluir a meta "${g.text}"?`))) return;
-      all.splice(all.indexOf(g), 1);
-    } else {
-      return;
-    }
-    saveHub();
-    ctx.rerender();
-  };
-}
-
-/* ==========================================================================
-   7. MÓDULO: TAREFAS E LEMBRETES
+   6. MÓDULO: TAREFAS E LEMBRETES
    ========================================================================== */
 
 let todoFilter = 'pending';
@@ -5864,6 +6392,13 @@ function initHubModules() {
 
 const EXTRA_MODULES = [
   {
+    id: 'goals',
+    name: 'Metas',
+    desc: 'Crie metas financeiras, de livros lidos, objetivos profissionais, pessoais, saúde ou personalizadas.',
+    icon: HUB_SVGS.year,
+    mount: mountGoals,
+  },
+  {
     id: 'quit',
     name: 'Dias sem',
     desc: 'Contador de dias de hábitos evitados, com recorde, recaídas e marcas a comemorar.',
@@ -5871,25 +6406,11 @@ const EXTRA_MODULES = [
     mount: mountQuit,
   },
   {
-    id: 'finance',
-    name: 'Metas financeiras',
-    desc: 'Metas de economia com depósitos, progresso e quanto guardar por mês até o prazo.',
-    icon: HUB_SVGS.finance,
-    mount: mountFinance,
-  },
-  {
     id: 'notes',
     name: 'Anotações',
     desc: 'Bloco de notas com busca e salvamento automático.',
     icon: HUB_SVGS.notes,
     mount: mountNotes,
-  },
-  {
-    id: 'year',
-    name: 'Metas do ano',
-    desc: 'Objetivos para o ano com progresso individual e visão geral.',
-    icon: HUB_SVGS.year,
-    mount: mountYear,
   },
   {
     id: 'todo',
@@ -6544,6 +7065,16 @@ function reorderHubModules(enabled, orderedIds) {
 }
 
 function sanitizeHub() {
+  // Migra módulos antigos ('finance' e 'year') para o módulo unificado 'goals' sem perder dados
+  if (Array.isArray(state.hub.enabled)) {
+    state.hub.enabled = state.hub.enabled.map((id) => (id === 'finance' || id === 'year' ? 'goals' : id));
+  }
+  if (state.hub.active === 'finance' || state.hub.active === 'year') {
+    state.hub.active = 'goals';
+  }
+  if (state.hub.data && (state.hub.data.finance || state.hub.data.year)) {
+    migrateLegacyGoals(state.hub.data);
+  }
   const n = normalizeHubState(state.hub, HUB_MODULE_IDS);
   state.hub.enabled = n.enabled;
   state.hub.active = n.active;
@@ -6999,8 +7530,8 @@ function runHealthCheck(options = {}) {
   // 6f. Hub Rabitures: módulos (Dias sem, Metas financeiras, Metas do ano, Lembretes) e lista de módulos ativos
   test('Rabitures: catálogo de módulos e regras de Dias sem, Metas financeiras, Metas do ano e Lembretes', () => {
     assert(
-      ['clock', 'quit', 'finance', 'notes', 'year', 'todo', 'expenses'].every((id) => HUB_MODULE_IDS.includes(id)),
-      'Catálogo deve conter Relógio, Dias sem, Metas financeiras, Anotações, Metas do ano, Tarefas e Controle de gastos'
+      ['clock', 'goals', 'quit', 'notes', 'todo', 'expenses'].every((id) => HUB_MODULE_IDS.includes(id)),
+      'Catálogo deve conter Relógio, Metas, Dias sem, Anotações, Tarefas e Controle de gastos'
     );
     const t = 20000;
 
@@ -7180,6 +7711,31 @@ function runHealthCheck(options = {}) {
     assert(segs.length === 2 && Math.abs(totalLen - circ) < 0.01, 'Soma dos arcos do gráfico de rosca deve fechar a circunferência completa');
   });
 
+  // 6l. Rabitures — Metas Unificadas (Migração + Modal) e Cronômetro (Stopwatch + Voltas)
+  test('Rabitures (Metas Unificadas) & Relógio (Cronômetro com Voltas)', () => {
+    assert(GOAL_TEMPLATES.length >= 6 && GOAL_TEMPLATES.some((t) => t.id === 'finance') && GOAL_TEMPLATES.some((t) => t.id === 'books'), 'Deve oferecer modelos de meta financeira, livros, profissional, pessoal, saúde e personalizada');
+    const legacy = {
+      finance: [{ id: 'f1', name: 'Viagem', target: 1000, saved: 250, deadline: '' }],
+      year: [{ id: 'y1', year: 2026, text: 'Ler 12 livros', progress: 50 }],
+    };
+    const migrated = migrateLegacyGoals(legacy);
+    assert(migrated.length === 2, 'Migração deve unificar metas financeiras e do ano em goals');
+    assert(migrateLegacyGoals(legacy).length === 2, 'Migração deve ser idempotente (sem duplicar)');
+
+    const bookGoal = { id: 'b1', category: 'books', mode: 'count', target: 12, current: 3, year: 2026 };
+    const bs = calcUnifiedGoalStats(bookGoal);
+    assert(bs.pct === 25 && bs.remaining === 9 && !bs.done, '3 de 12 livros deve marcar 25% e faltam 9');
+
+    const usum = calcUnifiedGoalsSummary([...migrated, bookGoal], { category: 'all' });
+    assert(usum.total === 3 && usum.financeSaved === 250 && usum.financeTarget === 1000, 'Resumo unificado deve consolidar todas as categorias e totais financeiros');
+
+    const sw = formatStopwatch(3661250);
+    assert(sw.main === '01:01:01' && sw.cs === '25' && sw.full === '01:01:01.25', `Formatação do cronômetro esperada 01:01:01.25, obtida ${sw.full}`);
+    const lap1 = calcStopwatchLap([], 5400);
+    const lap2 = calcStopwatchLap([lap1], 12900);
+    assert(lap1.index === 1 && lap1.lapMs === 5400 && lap2.index === 2 && lap2.lapMs === 7500 && lap2.totalMs === 12900, 'Cálculo de voltas (laps) deve separar parcial e acumulado corretamente');
+  });
+
   // 7. Integridade do Estado, DOM e Estabilidade dos Modais (quando no navegador)
   if (checkDOM) {
     test('Integridade do DOM, Identidade "Rabitu" e Estado da Aplicação', () => {
@@ -7203,6 +7759,7 @@ function runHealthCheck(options = {}) {
         'rdlg',
         'sdlg',
         'qdlg',
+        'mgoal-dlg',
         'pdlg',
         'gdlg',
         'cdlg',
@@ -7225,7 +7782,7 @@ function runHealthCheck(options = {}) {
     });
 
     test('Estabilidade dos Modais (<dialog>): não fecham ao clicar fora dos campos editáveis', () => {
-      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'setdlg', 'rdlg', 'sdlg', 'qdlg', 'pdlg', 'gdlg', 'cdlg', 'tdlg'];
+      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'setdlg', 'rdlg', 'sdlg', 'qdlg', 'mgoal-dlg', 'pdlg', 'gdlg', 'cdlg', 'tdlg'];
       for (const id of dialogIds) {
         const dlg = $(id);
         assert(dlg !== null, `Modal #${id} não encontrado`);

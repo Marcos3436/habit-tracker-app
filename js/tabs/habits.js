@@ -333,6 +333,11 @@ function drawDots() {
     ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((w) => `<b>${w}</b>`).join('') +
     '<span></span>'.repeat(dow(ms));
 
+  const ICE_SVG =
+    '<svg class="dot-icicles" viewBox="0 0 36 16" aria-hidden="true">' +
+    '<path d="M2 0h32v3.5c-2.2 0-3.2 7.5-4.4 7.5s-2.2-6.5-4-6.5-2.6 10.5-4.2 10.5-2.6-9-4.5-9-2.8 6.5-4.4 6.5-2.4-7.5-4.2-7.5-2.2 4.5-3.6 4.5S3.8 3.5 2 3.5Z" fill="currentColor"/>' +
+    '</svg>';
+
   for (let i = 0; i < D; i++) {
     const n = ms + i;
     const k = keyOf(n);
@@ -340,7 +345,12 @@ function drawDots() {
     const x = !on && fs.has(k);
     const paused = !on && !x && isHabitPausedOnDay(h, n);
     if (on) c++;
-    g += `<span class="dot ${on ? 'on' : ''} ${x ? 'x' : ''} ${paused ? 'paused' : ''} ${n > t ? 'fut' : ''} ${n === t ? 't' : ''}" title="${fmtD(n)}${paused ? ' (Pausado)' : ''}">${x ? '✕' : paused ? '⏸' : i + 1}</span>`;
+    const inner = x
+      ? '✕'
+      : paused
+        ? `${ICE_SVG}<span class="dot-ice-num">${i + 1}</span>`
+        : i + 1;
+    g += `<span class="dot ${on ? 'on' : ''} ${x ? 'x' : ''} ${paused ? 'paused' : ''} ${n > t ? 'fut' : ''} ${n === t ? 't' : ''}" title="${fmtD(n)}${paused ? ' (Congelado / Pausado)' : ''}">${inner}</span>`;
   }
 
   $('pname').textContent = h.name;

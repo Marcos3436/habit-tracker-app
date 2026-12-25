@@ -346,6 +346,39 @@ export function formatTimerHMS(totalSeconds) {
 }
 
 /**
+ * Formata milissegundos do Cronômetro em { main: 'HH:MM:SS', cs: '00', full: 'HH:MM:SS.00' }.
+ * @param {number} elapsedMs
+ */
+export function formatStopwatch(elapsedMs) {
+  const ms = Math.max(0, Math.floor(+elapsedMs || 0));
+  const totalSec = Math.floor(ms / 1000);
+  const cs = Math.floor((ms % 1000) / 10);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  const main = `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  const csStr = pad(cs);
+  return { main, cs: csStr, full: `${main}.${csStr}` };
+}
+
+/**
+ * Calcula uma nova volta (lap) do cronômetro a partir das voltas anteriores e do tempo atual em ms.
+ * @param {Array<{totalMs: number}>} laps
+ * @param {number} currentElapsedMs
+ */
+export function calcStopwatchLap(laps, currentElapsedMs) {
+  const list = Array.isArray(laps) ? laps : [];
+  const totalMs = Math.max(0, Math.floor(+currentElapsedMs || 0));
+  const prevTotal = list.length ? Math.max(0, Math.floor(+list[list.length - 1].totalMs || 0)) : 0;
+  return {
+    index: list.length + 1,
+    lapMs: Math.max(0, totalMs - prevTotal),
+    totalMs,
+  };
+}
+
+/**
  * Converte (horas, minutos, segundos) em total de segundos válidos (0 se vazio/inválido, máx 99:59:59).
  * @param {number} [hours=0]
  * @param {number} [minutes=0]
@@ -740,7 +773,7 @@ export function recordFocusMinutes(mins, targetOverride) {
   if (target && target.type && target.id) {
     linkRes = applyLinkedFocusMinutes(target, mins, {
       habits: state.habits,
-      bank: state.rw && state.rw.bank,
+      bank: state.bank,
       linkProgress: state.focus.linkProgress,
       todayKey: k,
     });
@@ -868,16 +901,82 @@ function countRunningTimers() {
   return c;
 }
 
+/** Estado em memória do Cronômetro (Stopwatch). */
+const stopwatch = {
+  running: false,
+  accumulatedMs: 0,
+  lastResumeAt: 0,
+  laps: [],
+};
+let swFastInterval = null;
+
+export function getStopwatchElapsedMs() {
+  return stopwatch.accumulatedMs + (stopwatch.running ? Math.max(0, Date.now() - stopwatch.lastResumeAt) : 0);
+}
+
+function updateStopwatchDOM() {
+  const elMain = $('sw-digits');
+  const elCs = $('sw-cs');
+  const arc = $('sw-ring-arc');
+  if (!elMain && !elCs) return;
+  const ms = getStopwatchElapsedMs();
+  const fmt = formatStopwatch(ms);
+  if (elMain) elMain.textContent = fmt.main;
+  if (elCs) elCs.textContent = `.${fmt.cs}`;
+  if (arc) {
+    const secRatio = (ms % 60000) / 60000;
+    arc.style.strokeDashoffset = String(TIMER_CIRC * (1 - secRatio));
+  }
+}
+
+export function toggleStopwatch() {
+  if (stopwatch.running) {
+    stopwatch.accumulatedMs = getStopwatchElapsedMs();
+    stopwatch.running = false;
+  } else {
+    stopwatch.running = true;
+    stopwatch.lastResumeAt = Date.now();
+  }
+  ensureTickLoop();
+  drawClock();
+}
+
+export function lapStopwatch() {
+  const ms = getStopwatchElapsedMs();
+  if (ms <= 0) return;
+  stopwatch.laps.push(calcStopwatchLap(stopwatch.laps, ms));
+  drawClock();
+}
+
+export function resetStopwatch() {
+  stopwatch.running = false;
+  stopwatch.accumulatedMs = 0;
+  stopwatch.lastResumeAt = 0;
+  stopwatch.laps = [];
+  ensureTickLoop();
+  drawClock();
+}
+
 function ensureTickLoop() {
   const sessionRunning = !!(activeSession && !activeSession.paused);
   const timersRunning = hasAnyRunningTimer();
-  if (sessionRunning || timersRunning) {
+  const swRunning = !!stopwatch.running;
+  if (sessionRunning || timersRunning || swRunning) {
     if (!tickInterval) {
       tickInterval = setInterval(onTimerTick, 200);
     }
   } else if (tickInterval) {
     clearInterval(tickInterval);
     tickInterval = null;
+  }
+
+  if (swRunning) {
+    if (!swFastInterval) {
+      swFastInterval = setInterval(updateStopwatchDOM, 45);
+    }
+  } else if (swFastInterval) {
+    clearInterval(swFastInterval);
+    swFastInterval = null;
   }
 }
 
@@ -1113,7 +1212,7 @@ function restoreRuntime() {
 }
 
 export function switchClockSubtab(subtab) {
-  const next = subtab === 'timer' ? 'timer' : 'focus';
+  const next = subtab === 'timer' || subtab === 'stopwatch' ? subtab : 'focus';
   state.focus.subtab = next;
   saveFocus();
   drawClock();
@@ -1195,7 +1294,7 @@ function describeLinkedTarget(target) {
     return `${h.name} · ${done}/${h.goalMin} min${ok ? ' ✓' : ''}`;
   }
   if (target.type === 'bank') {
-    const b = ((state.rw && state.rw.bank) || []).find((x) => x.id === target.id);
+    const b = (state.bank || []).find((x) => x.id === target.id);
     if (!b) return '';
     const blockMin = Math.max(15, Math.round((+b.hours || 1) * 60));
     const rem = Math.max(0, Math.round(+(lp['bank:' + b.id] && lp['bank:' + b.id].remainder) || 0));
@@ -1208,7 +1307,7 @@ function renderLinkSelectorHtml(f) {
   const lp = f.linkProgress || {};
   const todayKey = keyOf(todayN());
   const timedHabits = (state.habits || []).filter((h) => h && +h.goalMin > 0);
-  const bankItems = (state.rw && Array.isArray(state.rw.bank) ? state.rw.bank : []);
+  const bankItems = Array.isArray(state.bank) ? state.bank : [];
   const curVal =
     f.linkedTarget && f.linkedTarget.type && f.linkedTarget.id
       ? `${f.linkedTarget.type}:${f.linkedTarget.id}`
@@ -1255,9 +1354,13 @@ function alarmLabelOf(focus) {
 }
 
 function renderClockSidebar() {
-  const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
+  const sub =
+    state.focus.subtab === 'timer' || state.focus.subtab === 'stopwatch'
+      ? state.focus.subtab
+      : 'focus';
   const runningTimers = countRunningTimers();
   const focusRunning = !!(activeSession && !activeSession.paused);
+  const swRunning = !!stopwatch.running;
 
   // Sub-navegação interna do módulo Relógio (a barra lateral agora pertence ao hub "Rabitures").
   return `
@@ -1281,6 +1384,16 @@ function renderClockSidebar() {
         </svg>
         <span>Temporizador</span>
         ${runningTimers > 0 ? `<span class="clock-nav-badge" title="Temporizadores ativos">${runningTimers}</span>` : ''}
+      </button>
+
+      <button type="button" role="tab" class="clock-subnav-item ${sub === 'stopwatch' ? 'active' : ''}" id="clk-nav-stopwatch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="10" y1="2" x2="14" y2="2"></line>
+          <line x1="12" y1="14" x2="15" y2="11"></line>
+          <circle cx="12" cy="14" r="8"></circle>
+        </svg>
+        <span>Cronômetro</span>
+        ${swRunning ? '<span class="clock-nav-badge" title="Cronômetro rodando">●</span>' : ''}
       </button>
     </div>
   `;
@@ -1396,11 +1509,44 @@ function renderLeftCardContent() {
 
   const hideTime = !!state.focus.hideTime;
   const centerHtml = hideTime
-    ? `<div class="timer-hidden-anim ${isBreak ? 'is-break' : ''}" id="clk-hidden-anim" role="img" aria-label="Tempo oculto">
-          <span class="tha-ring r1"></span>
-          <span class="tha-ring r2"></span>
-          <span class="tha-ring r3"></span>
-          <span class="tha-core"></span>
+    ? `<div class="timer-hidden-anim ${isBreak ? 'is-break' : ''}" id="clk-hidden-anim" role="img" aria-label="Coelhinho Rabitu animado (tempo oculto)">
+          <svg class="bunny-svg" viewBox="0 0 120 110" aria-hidden="true">
+            <ellipse class="bunny-shadow" cx="58" cy="98" rx="28" ry="6" fill="rgba(10,78,60,0.22)"/>
+            <g class="bunny-body">
+              <!-- Orelha esquerda -->
+              <g class="bunny-ear-l">
+                <ellipse cx="47" cy="25" rx="8.5" ry="20" transform="rotate(-12 47 25)" fill="#0a4e3c"/>
+                <ellipse cx="47" cy="26" rx="4.5" ry="13.5" transform="rotate(-12 47 26)" fill="#aaf0cf"/>
+              </g>
+              <!-- Orelha direita -->
+              <g class="bunny-ear-r">
+                <ellipse cx="66" cy="24" rx="8.5" ry="20" transform="rotate(14 66 24)" fill="#13b67f"/>
+                <ellipse cx="66" cy="25" rx="4.5" ry="13.5" transform="rotate(14 66 25)" fill="#aaf0cf"/>
+              </g>
+              <!-- Rabinho fofo -->
+              <circle cx="33" cy="75" r="8" fill="#aaf0cf"/>
+              <!-- Corpo -->
+              <ellipse cx="55" cy="72" rx="21" ry="18" fill="#0a4e3c"/>
+              <ellipse cx="58" cy="74" rx="12" ry="12" fill="#13b67f" opacity="0.45"/>
+              <!-- Cabeça -->
+              <circle cx="60" cy="49" r="18" fill="#0a4e3c"/>
+              <!-- Olho brilhante -->
+              <circle cx="67" cy="46" r="3.1" fill="#ffffff"/>
+              <circle cx="68" cy="45.2" r="1.1" fill="#081310"/>
+              <!-- Bochecha e focinho -->
+              <ellipse cx="64" cy="53" rx="3.4" ry="2.2" fill="#aaf0cf" opacity="0.8"/>
+              <path d="M74 50.5c1.5 0 2.5 1 2 2.2-.5 1-2.5 1.2-3.5.3-.7-.7-.3-2.5 1.5-2.5Z" fill="#aaf0cf"/>
+              <!-- Patinhas -->
+              <ellipse cx="46" cy="87" rx="8" ry="5" fill="#13b67f"/>
+              <ellipse cx="64" cy="87" rx="8" ry="5" fill="#13b67f"/>
+              <!-- Cenoura mastigando -->
+              <g class="bunny-carrot">
+                <path d="M75 56 L96 47 L92 61 Z" fill="#f97316"/>
+                <path d="M81 54 L83 58 M87 51.5 L89 55.5" stroke="#c2410c" stroke-width="1.4" stroke-linecap="round"/>
+                <path d="M95 51 C99 46 103 47 101 51 M95 53 C100 52 103 55 99 56" stroke="#13b67f" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+              </g>
+            </g>
+          </svg>
         </div>`
     : `<strong class="timer-digits" id="clk-digits">${formatCountdown(remainingSec)}</strong>`;
 
@@ -1675,6 +1821,101 @@ function isClockModuleOpen() {
   );
 }
 
+function renderStopwatchView() {
+  const ms = getStopwatchElapsedMs();
+  const fmt = formatStopwatch(ms);
+  const secRatio = (ms % 60000) / 60000;
+  const dashOffset = TIMER_CIRC * (1 - secRatio);
+  const hasElapsed = ms > 0;
+  const canLapOrReset = stopwatch.running || hasElapsed;
+
+  let fastestIdx = -1;
+  let slowestIdx = -1;
+  if (stopwatch.laps.length >= 2) {
+    let minLap = Infinity;
+    let maxLap = -1;
+    stopwatch.laps.forEach((l) => {
+      if (l.lapMs < minLap) {
+        minLap = l.lapMs;
+        fastestIdx = l.index;
+      }
+      if (l.lapMs > maxLap) {
+        maxLap = l.lapMs;
+        slowestIdx = l.index;
+      }
+    });
+  }
+
+  const lapsHtml = stopwatch.laps.length
+    ? [...stopwatch.laps]
+        .reverse()
+        .map((l) => {
+          const badge =
+            l.index === fastestIdx
+              ? '<span class="sw-tag fast">Mais rápida</span>'
+              : l.index === slowestIdx
+                ? '<span class="sw-tag slow">Mais lenta</span>'
+                : '';
+          return `<div class="sw-lap-row">
+            <span class="sw-lap-num">Volta ${l.index} ${badge}</span>
+            <span class="sw-lap-split">+${formatStopwatch(l.lapMs).full}</span>
+            <strong class="sw-lap-total">${formatStopwatch(l.totalMs).full}</strong>
+          </div>`;
+        })
+        .join('')
+    : '<p class="sw-laps-empty">Clique em <b>🏁 Volta</b> durante a contagem para registrar parciais.</p>';
+
+  return `
+    <div class="sw-wrap">
+      <div class="clock-card sw-card">
+        <div class="clock-card-top">
+          <span class="clock-card-title">Cronômetro</span>
+          <span class="sw-status-pill ${stopwatch.running ? 'is-running' : ''}">${stopwatch.running ? '● Em execução' : hasElapsed ? 'Pausado' : 'Pronto'}</span>
+        </div>
+
+        <div class="sw-main">
+          <div class="timer-ring-wrap sw-ring-wrap">
+            <svg class="timer-ring-svg" viewBox="0 0 224 224">
+              <circle class="timer-ring-bg" cx="112" cy="112" r="${TIMER_RADIUS}"></circle>
+              <circle
+                class="timer-ring-fg"
+                id="sw-ring-arc"
+                cx="112"
+                cy="112"
+                r="${TIMER_RADIUS}"
+                stroke-dasharray="${TIMER_CIRC}"
+                stroke-dashoffset="${dashOffset}"
+              ></circle>
+            </svg>
+            <div class="timer-center">
+              <div class="sw-digits-row">
+                <strong class="sw-digits" id="sw-digits">${fmt.main}</strong><span class="sw-cs" id="sw-cs">.${fmt.cs}</span>
+              </div>
+              <span class="timer-sub">${stopwatch.running ? 'Contando tempo' : hasElapsed ? 'Pausado' : 'Toque em Iniciar'}</span>
+            </div>
+          </div>
+
+          <div class="timer-controls">
+            <button type="button" class="timer-btn primary" id="sw-toggle-btn">
+              ${stopwatch.running ? '⏸ Pausar' : hasElapsed ? '▶ Continuar' : '▶ Iniciar'}
+            </button>
+            <button type="button" class="timer-btn" id="sw-lap-btn" ${!canLapOrReset ? 'disabled' : ''}>
+              🏁 Volta
+            </button>
+            <button type="button" class="timer-btn danger" id="sw-reset-btn" ${!canLapOrReset ? 'disabled' : ''}>
+              ↺ Zerar
+            </button>
+          </div>
+        </div>
+
+        <div class="sw-laps" id="sw-laps-list">
+          ${lapsHtml}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 /**
  * Renderiza o módulo Relógio dentro da área de conteúdo do hub (#hub-content).
  * Se o Relógio não estiver visível (outra aba/módulo), apenas atualiza o timer flutuante.
@@ -1686,12 +1927,15 @@ export function drawClock() {
     return;
   }
 
-  const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
+  const sub =
+    state.focus.subtab === 'timer' || state.focus.subtab === 'stopwatch'
+      ? state.focus.subtab
+      : 'focus';
 
   mount.innerHTML = `
     <div class="clock-module">
       ${renderClockSidebar()}
-      ${sub === 'timer' ? renderTimersView() : renderFocusView()}
+      ${sub === 'timer' ? renderTimersView() : sub === 'stopwatch' ? renderStopwatchView() : renderFocusView()}
     </div>
   `;
 
@@ -1880,11 +2124,21 @@ function deleteTimerFromModal() {
 }
 
 function bindClockViewEvents() {
-  // Painel lateral de navegação (Sessões de concentração <-> Temporizador)
+  // Painel lateral de navegação (Sessões de concentração <-> Temporizador <-> Cronômetro)
   const navFocus = $('clk-nav-focus');
   const navTimer = $('clk-nav-timer');
+  const navSw = $('clk-nav-stopwatch');
   if (navFocus) navFocus.onclick = () => switchClockSubtab('focus');
   if (navTimer) navTimer.onclick = () => switchClockSubtab('timer');
+  if (navSw) navSw.onclick = () => switchClockSubtab('stopwatch');
+
+  // Eventos da sub-aba Cronômetro
+  const swToggle = $('sw-toggle-btn');
+  const swLap = $('sw-lap-btn');
+  const swReset = $('sw-reset-btn');
+  if (swToggle) swToggle.onclick = toggleStopwatch;
+  if (swLap) swLap.onclick = lapStopwatch;
+  if (swReset) swReset.onclick = resetStopwatch;
 
   // Eventos da aba Sessões de concentração
   const incBtn = $('clk-inc');
@@ -1983,7 +2237,10 @@ let floatSig = '';
 
 function collectFloatItems() {
   const clockOpen = isClockModuleOpen();
-  const sub = state.focus.subtab === 'timer' ? 'timer' : 'focus';
+  const sub =
+    state.focus.subtab === 'timer' || state.focus.subtab === 'stopwatch'
+      ? state.focus.subtab
+      : 'focus';
   const items = [];
 
   // Na própria aba Relógio o tempo já aparece grande na tela; o flutuante evita a duplicação.
@@ -2016,6 +2273,16 @@ function collectFloatItems() {
       }
     });
   }
+  if (stopwatch.running && !(clockOpen && sub === 'stopwatch')) {
+    items.push({
+      key: 'stopwatch',
+      kind: 'stopwatch',
+      label: 'Cronômetro',
+      text: formatStopwatch(getStopwatchElapsedMs()).main,
+      paused: false,
+      isBreak: false,
+    });
+  }
   return items;
 }
 
@@ -2046,12 +2313,14 @@ export function updateFloatingTimer() {
         e.stopPropagation();
         const key = tog.dataset.ftToggle;
         if (key === 'session') togglePauseSession();
+        else if (key === 'stopwatch') toggleStopwatch();
         else toggleTimer(key.slice(2));
         return;
       }
       const item = e.target.closest('[data-ft-open]');
       if (item) {
-        state.focus.subtab = item.dataset.ftOpen === 'timer' ? 'timer' : 'focus';
+        const k = item.dataset.ftOpen;
+        state.focus.subtab = k === 'timer' || k === 'stopwatch' ? k : 'focus';
         saveFocus();
         // Garante que o módulo Relógio esteja ativo no hub (mesmo que tenha sido removido da barra).
         if (!state.hub.enabled.includes('clock')) state.hub.enabled.unshift('clock');

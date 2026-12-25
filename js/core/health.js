@@ -35,10 +35,14 @@ import {
 } from '../tabs/expenses.js';
 import { HUB_MODULE_IDS, reorderHubModules } from '../tabs/hub.js';
 import {
+  GOAL_TEMPLATES,
   calcGoalProgress,
   calcQuitStats,
+  calcUnifiedGoalStats,
+  calcUnifiedGoalsSummary,
   calcYearSummary,
   findDueReminders,
+  migrateLegacyGoals,
   normalizeHubState,
 } from '../tabs/modules.js';
 import { calcDashboardSummary } from '../tabs/dashboard.js';
@@ -56,11 +60,13 @@ import {
   buildTimerNotification,
   calcDailyFocusStats,
   calcFocusIntervals,
+  calcStopwatchLap,
   calcTimerDurationSec,
   calcTimerProgress,
   formatCountdown,
   formatGoalDisplay,
   formatHoursDisplay,
+  formatStopwatch,
   formatTimerHMS,
   justReachedGoal,
   packRuntime,
@@ -319,8 +325,8 @@ export function runHealthCheck(options = {}) {
   // 6f. Hub Rabitures: módulos (Dias sem, Metas financeiras, Metas do ano, Lembretes) e lista de módulos ativos
   test('Rabitures: catálogo de módulos e regras de Dias sem, Metas financeiras, Metas do ano e Lembretes', () => {
     assert(
-      ['clock', 'quit', 'finance', 'notes', 'year', 'todo', 'expenses'].every((id) => HUB_MODULE_IDS.includes(id)),
-      'Catálogo deve conter Relógio, Dias sem, Metas financeiras, Anotações, Metas do ano, Tarefas e Controle de gastos'
+      ['clock', 'goals', 'quit', 'notes', 'todo', 'expenses'].every((id) => HUB_MODULE_IDS.includes(id)),
+      'Catálogo deve conter Relógio, Metas, Dias sem, Anotações, Tarefas e Controle de gastos'
     );
     const t = 20000;
 
@@ -500,6 +506,31 @@ export function runHealthCheck(options = {}) {
     assert(segs.length === 2 && Math.abs(totalLen - circ) < 0.01, 'Soma dos arcos do gráfico de rosca deve fechar a circunferência completa');
   });
 
+  // 6l. Rabitures — Metas Unificadas (Migração + Modal) e Cronômetro (Stopwatch + Voltas)
+  test('Rabitures (Metas Unificadas) & Relógio (Cronômetro com Voltas)', () => {
+    assert(GOAL_TEMPLATES.length >= 6 && GOAL_TEMPLATES.some((t) => t.id === 'finance') && GOAL_TEMPLATES.some((t) => t.id === 'books'), 'Deve oferecer modelos de meta financeira, livros, profissional, pessoal, saúde e personalizada');
+    const legacy = {
+      finance: [{ id: 'f1', name: 'Viagem', target: 1000, saved: 250, deadline: '' }],
+      year: [{ id: 'y1', year: 2026, text: 'Ler 12 livros', progress: 50 }],
+    };
+    const migrated = migrateLegacyGoals(legacy);
+    assert(migrated.length === 2, 'Migração deve unificar metas financeiras e do ano em goals');
+    assert(migrateLegacyGoals(legacy).length === 2, 'Migração deve ser idempotente (sem duplicar)');
+
+    const bookGoal = { id: 'b1', category: 'books', mode: 'count', target: 12, current: 3, year: 2026 };
+    const bs = calcUnifiedGoalStats(bookGoal);
+    assert(bs.pct === 25 && bs.remaining === 9 && !bs.done, '3 de 12 livros deve marcar 25% e faltam 9');
+
+    const usum = calcUnifiedGoalsSummary([...migrated, bookGoal], { category: 'all' });
+    assert(usum.total === 3 && usum.financeSaved === 250 && usum.financeTarget === 1000, 'Resumo unificado deve consolidar todas as categorias e totais financeiros');
+
+    const sw = formatStopwatch(3661250);
+    assert(sw.main === '01:01:01' && sw.cs === '25' && sw.full === '01:01:01.25', `Formatação do cronômetro esperada 01:01:01.25, obtida ${sw.full}`);
+    const lap1 = calcStopwatchLap([], 5400);
+    const lap2 = calcStopwatchLap([lap1], 12900);
+    assert(lap1.index === 1 && lap1.lapMs === 5400 && lap2.index === 2 && lap2.lapMs === 7500 && lap2.totalMs === 12900, 'Cálculo de voltas (laps) deve separar parcial e acumulado corretamente');
+  });
+
   // 7. Integridade do Estado, DOM e Estabilidade dos Modais (quando no navegador)
   if (checkDOM) {
     test('Integridade do DOM, Identidade "Rabitu" e Estado da Aplicação', () => {
@@ -523,6 +554,7 @@ export function runHealthCheck(options = {}) {
         'rdlg',
         'sdlg',
         'qdlg',
+        'mgoal-dlg',
         'pdlg',
         'gdlg',
         'cdlg',
@@ -545,7 +577,7 @@ export function runHealthCheck(options = {}) {
     });
 
     test('Estabilidade dos Modais (<dialog>): não fecham ao clicar fora dos campos editáveis', () => {
-      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'setdlg', 'rdlg', 'sdlg', 'qdlg', 'pdlg', 'gdlg', 'cdlg', 'tdlg'];
+      const dialogIds = ['dlg', 'ddlg', 'fdlg', 'bdlg', 'setdlg', 'rdlg', 'sdlg', 'qdlg', 'mgoal-dlg', 'pdlg', 'gdlg', 'cdlg', 'tdlg'];
       for (const id of dialogIds) {
         const dlg = $(id);
         assert(dlg !== null, `Modal #${id} não encontrado`);

@@ -27,8 +27,17 @@
 :root.is-desktop .top .nav,
 :root.is-desktop .top .pill,
 :root.is-desktop .top .icon,
-:root.is-desktop .top .add {
+:root.is-desktop .top .add,
+:root.is-desktop .top .top-actions {
   -webkit-app-region: no-drag;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1vw, 14px);
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .logo {
@@ -157,30 +166,41 @@
   transform: rotate(35deg);
 }
 
-.gear-dot {
+.gear-cloud {
   position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: transparent;
+  top: -3px;
+  right: -4px;
+  display: none;
+  align-items: center;
+  justify-content: center;
   pointer-events: none;
+  filter: drop-shadow(0 0 2px var(--bg)) drop-shadow(0 0 1px var(--bg));
 }
 
-.gear-dot.st-ok {
-  background: var(--green);
-  box-shadow: 0 0 0 2px var(--panel);
+.gear-cloud.st-ok {
+  display: inline-flex;
+  color: var(--green);
 }
 
-.gear-dot.st-err {
-  background: var(--red);
-  box-shadow: 0 0 0 2px var(--panel);
+.gear-cloud.st-err {
+  display: inline-flex;
+  color: var(--red);
 }
 
-.gear-dot.st-busy {
-  background: var(--brand);
-  box-shadow: 0 0 0 2px var(--panel);
+.gear-cloud.st-busy {
+  display: inline-flex;
+  color: var(--brand);
+  animation: cloudPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes cloudPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 #setdlg {
@@ -336,12 +356,19 @@
   font-weight: 600;
 }
 
-/* --- Navegador de Semana/Mês --- */
+/* --- Navegador de Semana/Mês (fica abaixo da barra principal na aba Hábitos para não mover as configurações) --- */
 .nav {
   display: flex;
   align-items: center;
   gap: clamp(5px, 0.7vw, 10px);
   flex-wrap: wrap;
+  flex-basis: 100%;
+  order: 10;
+  padding-top: 2px;
+}
+
+.nav .nav-add {
+  margin-left: auto;
 }
 
 .nav .m {

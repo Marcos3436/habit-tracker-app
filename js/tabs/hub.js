@@ -8,7 +8,7 @@ import { $, ask, esc } from '../core/dom.js';
 import { saveHub, state } from '../core/state.js';
 import { drawClock, updateFloatingTimer } from './clock.js';
 import { EXPENSES_MODULE } from './expenses.js';
-import { EXTRA_MODULES, initHubModules, normalizeHubState, setModulesRerenderHook } from './modules.js';
+import { EXTRA_MODULES, initHubModules, migrateLegacyGoals, normalizeHubState, setModulesRerenderHook } from './modules.js';
 
 const HUB_CLOCK_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>';
@@ -52,6 +52,16 @@ export function reorderHubModules(enabled, orderedIds) {
 }
 
 function sanitizeHub() {
+  // Migra módulos antigos ('finance' e 'year') para o módulo unificado 'goals' sem perder dados
+  if (Array.isArray(state.hub.enabled)) {
+    state.hub.enabled = state.hub.enabled.map((id) => (id === 'finance' || id === 'year' ? 'goals' : id));
+  }
+  if (state.hub.active === 'finance' || state.hub.active === 'year') {
+    state.hub.active = 'goals';
+  }
+  if (state.hub.data && (state.hub.data.finance || state.hub.data.year)) {
+    migrateLegacyGoals(state.hub.data);
+  }
   const n = normalizeHubState(state.hub, HUB_MODULE_IDS);
   state.hub.enabled = n.enabled;
   state.hub.active = n.active;
