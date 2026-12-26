@@ -14,15 +14,19 @@ const FK = 'habit-tracker.focus.v1';
 const HK = 'habit-tracker.hub.v1';
 const MK = 'habit-tracker.meta.v1';
 
-/* Constantes de Recompensa (Tanque de Lazer):
- * 0,5h de estudo = 1 crédito = 20 min de lazer
+/* Constantes Padrão de Recompensa (Tanque de Lazer):
+ * 30 min (0,5h) de estudo = 1 crédito = 20 min de lazer
  * Cada hábito concluído = 0,5 crédito = 10 min de lazer
+ * (Todas configuráveis pelo usuário em Configurações -> Tanque de Lazer)
  */
 export const CAP = 500;
 export const PER = 0.5;
 export const MINS = 20;
 export const HABCREDIT = 0.5;
 export const HABMIN = MINS * HABCREDIT;
+export const DEFAULT_STUDY_MIN_PER_CREDIT = 30;
+export const DEFAULT_HABIT_CREDITS = 0.5;
+export const DEFAULT_LEISURE_MIN_PER_CREDIT = 20;
 /** Janela máxima (em dias passados) permitida para marcar/desmarcar um hábito. */
 export const HABIT_EDIT_WINDOW_DAYS = 2;
 /** Prazo (em dias) após a confirmação de um hábito concluído a partir do qual não pode mais ser desmarcado. */
@@ -86,7 +90,16 @@ loadedBank.forEach((b) => {
   b.half = b.half || [];
 });
 
-let loadedRw = { hours: 0, spentMin: 0, habitMin: 0, maxDebtCredits: DEFAULT_MAX_DEBT_CREDITS, at: 0 };
+let loadedRw = {
+  hours: 0,
+  spentMin: 0,
+  habitMin: 0,
+  maxDebtCredits: DEFAULT_MAX_DEBT_CREDITS,
+  studyMinPerCredit: DEFAULT_STUDY_MIN_PER_CREDIT,
+  habitCredits: DEFAULT_HABIT_CREDITS,
+  leisureMinPerCredit: DEFAULT_LEISURE_MIN_PER_CREDIT,
+  at: 0,
+};
 let rwSaved = false;
 try {
   const j = JSON.parse(localStorage.getItem(RK));
@@ -99,6 +112,21 @@ if (!Number.isFinite(+loadedRw.maxDebtCredits) || +loadedRw.maxDebtCredits < 0) 
   loadedRw.maxDebtCredits = DEFAULT_MAX_DEBT_CREDITS;
 } else {
   loadedRw.maxDebtCredits = Math.min(100, Math.round(+loadedRw.maxDebtCredits * 10) / 10);
+}
+if (!Number.isFinite(+loadedRw.studyMinPerCredit) || +loadedRw.studyMinPerCredit < 1) {
+  loadedRw.studyMinPerCredit = DEFAULT_STUDY_MIN_PER_CREDIT;
+} else {
+  loadedRw.studyMinPerCredit = Math.max(5, Math.min(480, Math.round(+loadedRw.studyMinPerCredit)));
+}
+if (!Number.isFinite(+loadedRw.habitCredits) || +loadedRw.habitCredits < 0) {
+  loadedRw.habitCredits = DEFAULT_HABIT_CREDITS;
+} else {
+  loadedRw.habitCredits = Math.max(0, Math.min(20, Math.round(+loadedRw.habitCredits * 100) / 100));
+}
+if (!Number.isFinite(+loadedRw.leisureMinPerCredit) || +loadedRw.leisureMinPerCredit < 1) {
+  loadedRw.leisureMinPerCredit = DEFAULT_LEISURE_MIN_PER_CREDIT;
+} else {
+  loadedRw.leisureMinPerCredit = Math.max(1, Math.min(240, Math.round(+loadedRw.leisureMinPerCredit)));
 }
 
 // Migração de formato legado (créditos usados -> minutos)
@@ -338,25 +366,24 @@ export function isHabitCompletionLocked(
 }
 
 /**
- * Fechamento automático de dias em branco fora da janela de 2 dias passados.
- * Percorre apenas de `sinceKey` (e da data de criação de cada hábito) em diante,
- * marcando como falha (✕) dias que ficaram sem ✓, sem ✕ e sem pausa.
- * Não altera histórico anterior à ativação da regra.
+ * Fechamento automático de dias em branco ao virar o dia (de ontem para trás).
+ * Percorre apenas de `sinceKey` (e da data de criação de cada hábito) até ontem (`todayInt - 1`),
+ * marcando automaticamente como vermelho/falha (✕) dias deixados sem ✓, sem ✕ e sem pausa.
+ * Dias dentro da janela de 2 dias (`ontem` e `anteontem`) continuam editáveis pelo usuário;
+ * após 2 dias passados, a trava de edição impede qualquer alteração.
  * @param {Array<{id: string, dates?: string[], fails?: string[], pauses?: Array<any>, createdAt?: string|null}>} habits
  * @param {string} sinceKey Data 'YYYY-MM-DD' de ativação da regra
  * @param {number} [todayInt=todayN()]
- * @param {number} [maxPastDays=HABIT_EDIT_WINDOW_DAYS]
  * @returns {Array<{habitId: string, key: string}>} Marcações de falha criadas automaticamente
  */
 export function autoCloseBlankHabitDays(
   habits,
   sinceKey,
-  todayInt = todayN(),
-  maxPastDays = HABIT_EDIT_WINDOW_DAYS
+  todayInt = todayN()
 ) {
   const list = Array.isArray(habits) ? habits : [];
   const sinceN = parseKey(sinceKey);
-  const cutoff = todayInt - maxPastDays - 1; // último dia que já saiu da janela editável
+  const cutoff = todayInt - 1; // assim que o dia vira, ontem (sem marcação) já fica vermelho
   if (!Number.isFinite(sinceN) || cutoff < sinceN) return [];
 
   const added = [];
@@ -382,19 +409,54 @@ export function autoCloseBlankHabitDays(
 }
 
 /**
+ * Retorna a configuração normalizada do Tanque de Lazer (conversões de estudo, hábitos, lazer e dívida).
+ * @param {object} [rw=state.rw]
+ */
+export function getRewardConfig(rw = state.rw) {
+  const src = rw && typeof rw === 'object' ? rw : {};
+  const studyMinPerCredit =
+    Number.isFinite(+src.studyMinPerCredit) && +src.studyMinPerCredit >= 5
+      ? Math.min(480, Math.round(+src.studyMinPerCredit))
+      : DEFAULT_STUDY_MIN_PER_CREDIT;
+  const habitCredits =
+    Number.isFinite(+src.habitCredits) && +src.habitCredits >= 0
+      ? Math.min(20, Math.round(+src.habitCredits * 100) / 100)
+      : DEFAULT_HABIT_CREDITS;
+  const leisureMinPerCredit =
+    Number.isFinite(+src.leisureMinPerCredit) && +src.leisureMinPerCredit >= 1
+      ? Math.min(240, Math.round(+src.leisureMinPerCredit))
+      : DEFAULT_LEISURE_MIN_PER_CREDIT;
+  const maxDebtCredits =
+    Number.isFinite(+src.maxDebtCredits) && +src.maxDebtCredits >= 0
+      ? Math.min(100, Math.round(+src.maxDebtCredits * 10) / 10)
+      : DEFAULT_MAX_DEBT_CREDITS;
+  const habitLeisureMin = Math.round(habitCredits * leisureMinPerCredit * 100) / 100;
+  return {
+    studyMinPerCredit,
+    habitCredits,
+    leisureMinPerCredit,
+    maxDebtCredits,
+    habitLeisureMin,
+  };
+}
+
+/**
  * Verifica se o consumo de lazer respeita o teto configurável de dívida no Tanque de Lazer.
  * @param {number} currentBalanceCredits Saldo atual em créditos
  * @param {number} spendMin Minutos de lazer que o usuário quer gastar
  * @param {number} [maxDebtCredits=DEFAULT_MAX_DEBT_CREDITS] Limite máximo de dívida (ex.: 5 => até -5 créditos)
+ * @param {number} [leisureMinPerCredit=MINS] Quantos minutos de lazer equivalem a 1 crédito
  * @returns {{allowed: boolean, afterBalance: number, maxDebt: number, deficitCredits: number}}
  */
 export function canSpendLeisure(
   currentBalanceCredits,
   spendMin,
-  maxDebtCredits = DEFAULT_MAX_DEBT_CREDITS
+  maxDebtCredits = DEFAULT_MAX_DEBT_CREDITS,
+  leisureMinPerCredit = MINS
 ) {
   const maxDebt = Math.max(0, Number.isFinite(+maxDebtCredits) ? +maxDebtCredits : DEFAULT_MAX_DEBT_CREDITS);
-  const deltaCredits = Math.max(0, +spendMin || 0) / MINS;
+  const minPerCr = Math.max(1, Number.isFinite(+leisureMinPerCredit) && +leisureMinPerCredit > 0 ? +leisureMinPerCredit : MINS);
+  const deltaCredits = Math.max(0, +spendMin || 0) / minPerCr;
   const afterBalance = currentBalanceCredits - deltaCredits;
   const allowed = afterBalance >= -maxDebt - 1e-9;
   return {
@@ -596,17 +658,24 @@ export function stats(h, todayInt = todayN()) {
 }
 
 /**
- * Calcula créditos ganhos pelas horas acumuladas no Banco de Horas.
+ * Calcula créditos ganhos pelas horas acumuladas no Banco de Horas (usando a taxa configurada).
+ * @param {object} [rw=state.rw]
  * @returns {number}
  */
-export const earned = () => Math.floor((state.rw.hours + 1e-9) / PER);
+export const earned = (rw = state.rw) => {
+  const { studyMinPerCredit } = getRewardConfig(rw);
+  return Math.floor(((rw.hours || 0) * 60 + 1e-6) / studyMinPerCredit);
+};
 
 /**
  * Calcula o saldo líquido em créditos de lazer (pode ser negativo em caso de dívida).
+ * @param {object} [rw=state.rw]
  * @returns {number}
  */
-export const balance = () =>
-  (earned() * MINS + (state.rw.habitMin || 0) - state.rw.spentMin) / MINS;
+export const balance = (rw = state.rw) => {
+  const { leisureMinPerCredit } = getRewardConfig(rw);
+  return (earned(rw) * leisureMinPerCredit + (rw.habitMin || 0) - (rw.spentMin || 0)) / leisureMinPerCredit;
+};
 
 /**
  * Formata minutos em string legível (ex.: "45 min" ou "1h30").

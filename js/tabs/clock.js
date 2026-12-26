@@ -1509,41 +1509,62 @@ function renderLeftCardContent() {
 
   const hideTime = !!state.focus.hideTime;
   const centerHtml = hideTime
-    ? `<div class="timer-hidden-anim ${isBreak ? 'is-break' : ''}" id="clk-hidden-anim" role="img" aria-label="Coelhinho Rabitu animado (tempo oculto)">
-          <svg class="bunny-svg" viewBox="0 0 120 110" aria-hidden="true">
-            <ellipse class="bunny-shadow" cx="58" cy="98" rx="28" ry="6" fill="rgba(10,78,60,0.22)"/>
+    ? `<div class="timer-hidden-anim ${isBreak ? 'is-break' : ''}" id="clk-hidden-anim" role="img" aria-label="Coelhinho Rabitu deitado comendo cenoura (tempo oculto)">
+          <svg class="bunny-svg" viewBox="0 0 156 112" aria-hidden="true">
+            <!-- Sombra no chão -->
+            <ellipse class="bunny-shadow" cx="76" cy="96" rx="58" ry="7" fill="rgba(10,78,60,0.18)"/>
             <g class="bunny-body">
-              <!-- Orelha esquerda -->
-              <g class="bunny-ear-l">
-                <ellipse cx="47" cy="25" rx="8.5" ry="20" transform="rotate(-12 47 25)" fill="#0a4e3c"/>
-                <ellipse cx="47" cy="26" rx="4.5" ry="13.5" transform="rotate(-12 47 26)" fill="#aaf0cf"/>
-              </g>
-              <!-- Orelha direita -->
+              <!-- Rabinho fofo à esquerda -->
+              <circle cx="20" cy="79" r="9.5" fill="#aaf0cf"/>
+              <!-- Patinha traseira deitada no chão -->
+              <path d="M27 89 C32 82 48 82 54 88 C57 91 53 95 45 95 L29 95 C25 95 24 91 27 89Z" fill="#0a4e3c"/>
+              <!-- Corpo agachado/deitado em perfil lateral -->
+              <path d="M23 82 C20 62 34 45 56 46 C72 47 83 56 85 71 C86 84 76 92 60 92 L35 92 C27 92 24 88 23 82Z" fill="#0a4e3c"/>
+              <!-- Barriguinha suave em menta -->
+              <path d="M34 89 C35 76 47 68 62 72 C70 74 75 81 74 89 Z" fill="#aaf0cf" opacity="0.55"/>
+              <!-- Orelha de trás (grande e alta, levemente inclinada) -->
               <g class="bunny-ear-r">
-                <ellipse cx="66" cy="24" rx="8.5" ry="20" transform="rotate(14 66 24)" fill="#13b67f"/>
-                <ellipse cx="66" cy="25" rx="4.5" ry="13.5" transform="rotate(14 66 25)" fill="#aaf0cf"/>
+                <path d="M72 44 C66 26 64 11 72 6 C79 3 84 17 84 37 C84 43 80 47 76 47 Z" fill="#13b67f"/>
+                <path d="M74 41 C70 27 70 15 74 12 C78 10 81 20 80 35 Z" fill="#aaf0cf" opacity="0.72"/>
               </g>
-              <!-- Rabinho fofo -->
-              <circle cx="33" cy="75" r="8" fill="#aaf0cf"/>
-              <!-- Corpo -->
-              <ellipse cx="55" cy="72" rx="21" ry="18" fill="#0a4e3c"/>
-              <ellipse cx="58" cy="74" rx="12" ry="12" fill="#13b67f" opacity="0.45"/>
-              <!-- Cabeça -->
-              <circle cx="60" cy="49" r="18" fill="#0a4e3c"/>
-              <!-- Olho brilhante -->
-              <circle cx="67" cy="46" r="3.1" fill="#ffffff"/>
-              <circle cx="68" cy="45.2" r="1.1" fill="#081310"/>
-              <!-- Bochecha e focinho -->
-              <ellipse cx="64" cy="53" rx="3.4" ry="2.2" fill="#aaf0cf" opacity="0.8"/>
-              <path d="M74 50.5c1.5 0 2.5 1 2 2.2-.5 1-2.5 1.2-3.5.3-.7-.7-.3-2.5 1.5-2.5Z" fill="#aaf0cf"/>
-              <!-- Patinhas -->
-              <ellipse cx="46" cy="87" rx="8" ry="5" fill="#13b67f"/>
-              <ellipse cx="64" cy="87" rx="8" ry="5" fill="#13b67f"/>
-              <!-- Cenoura mastigando -->
+              <!-- Orelha da frente (grande e alta) -->
+              <g class="bunny-ear-l">
+                <path d="M62 46 C52 28 47 10 56 5 C64 2 72 17 75 38 C76 44 71 49 66 49 Z" fill="#0a4e3c"/>
+                <path d="M63 42 C56 28 54 14 58 11 C63 9 68 20 70 36 Z" fill="#aaf0cf"/>
+              </g>
+              <!-- Cabeça lateral (faz leve movimento ao mastigar) -->
+              <g class="bunny-head">
+                <path d="M65 44 C76 38 94 42 101 55 C106 64 103 73 94 76 C84 79 71 75 65 66 C60 58 60 48 65 44Z" fill="#0a4e3c"/>
+                <!-- Destaque suave no rosto -->
+                <path d="M75 47 C84 44 95 49 98 58 C100 65 96 71 89 72 C82 73 75 68 74 61 C73 55 72 50 75 47Z" fill="#129972" opacity="0.38"/>
+                <!-- Olho expressivo com brilho e piscadinha -->
+                <g class="bunny-eye">
+                  <circle cx="84" cy="54" r="4.6" fill="#06140f"/>
+                  <circle cx="85.6" cy="52.4" r="1.7" fill="#ffffff"/>
+                  <circle cx="82.4" cy="55.6" r="0.8" fill="#aaf0cf"/>
+                </g>
+                <!-- Focinho / narizinho e bochecha -->
+                <ellipse cx="99.5" cy="61.5" rx="2.7" ry="2" fill="#aaf0cf"/>
+                <ellipse cx="90" cy="64" rx="4.2" ry="2.4" fill="#aaf0cf" opacity="0.55"/>
+                <!-- Bigodinhos finos -->
+                <g stroke="#aaf0cf" stroke-width="1.15" stroke-linecap="round" opacity="0.85">
+                  <line x1="97" y1="65" x2="112" y2="62"/>
+                  <line x1="97" y1="67" x2="113" y2="68"/>
+                  <line x1="95" y1="69" x2="109" y2="73"/>
+                </g>
+              </g>
+              <!-- Cenoura gordinha na vertical sendo mordiscada -->
               <g class="bunny-carrot">
-                <path d="M75 56 L96 47 L92 61 Z" fill="#f97316"/>
-                <path d="M81 54 L83 58 M87 51.5 L89 55.5" stroke="#c2410c" stroke-width="1.4" stroke-linecap="round"/>
-                <path d="M95 51 C99 46 103 47 101 51 M95 53 C100 52 103 55 99 56" stroke="#13b67f" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+                <path d="M87 69 C92 67 99 70 100 76 L94 94 C92 98 85 98 82 94 L79 79 C78 74 82 70 87 69Z" fill="#f97316"/>
+                <path d="M84 78 L92 79 M83 84 L91 85 M84 90 L89 90.5" stroke="#c2410c" stroke-width="1.5" stroke-linecap="round" opacity="0.75"/>
+                <ellipse cx="87" cy="76" rx="2.1" ry="5.2" transform="rotate(14 87 76)" fill="#fdba74" opacity="0.55"/>
+              </g>
+              <!-- Patinha dianteira segurando a cenoura -->
+              <path d="M70 76 C76 74 83 76 85 81 C86 85 81 88 74 86 L67 84 C64 82 65 77 70 76Z" fill="#13b67f"/>
+              <!-- Folhinha verde fresca ao lado no chão (referência à foto) -->
+              <g class="bunny-leaf">
+                <path d="M114 93 C112 85 120 79 127 83 C131 79 139 83 137 90 C140 94 134 97 126 96 C119 97 114 96 114 93Z" fill="#13b67f"/>
+                <path d="M118 92 C123 89 128 88 134 89" stroke="#aaf0cf" stroke-width="1.4" stroke-linecap="round" fill="none" opacity="0.8"/>
               </g>
             </g>
           </svg>
@@ -2230,10 +2251,137 @@ function bindClockViewEvents() {
 }
 
 /* ==========================================================================
-   5. TIMER FLUTUANTE (visível em qualquer aba enquanto sessão/temporizador estiver ativo)
+   5. TIMER FLUTUANTE ARRASTÁVEL (visível em qualquer aba enquanto ativo)
    ========================================================================== */
 
+export const FLOAT_POS_KEY = 'habit-tracker.float-pos.v1';
+
+/**
+ * Mantém a posição (x, y) do timer flutuante sempre dentro da área visível da janela.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} elW
+ * @param {number} elH
+ * @param {number} winW
+ * @param {number} winH
+ * @param {number} [margin=8]
+ * @returns {{x: number, y: number}}
+ */
+export function clampFloatPosition(x, y, elW, elH, winW, winH, margin = 8) {
+  const m = Math.max(0, +margin || 0);
+  const maxX = Math.max(m, winW - Math.max(0, elW) - m);
+  const maxY = Math.max(m, winH - Math.max(0, elH) - m);
+  return {
+    x: Math.round(Math.max(m, Math.min(maxX, +x || 0))),
+    y: Math.round(Math.max(m, Math.min(maxY, +y || 0))),
+  };
+}
+
 let floatSig = '';
+let floatPos = null;
+let floatDrag = null;
+let floatDragJustEndedAt = 0;
+
+function loadFloatPos() {
+  if (floatPos) return floatPos;
+  try {
+    const raw = JSON.parse(localStorage.getItem(FLOAT_POS_KEY));
+    if (raw && Number.isFinite(+raw.x) && Number.isFinite(+raw.y)) {
+      floatPos = { x: +raw.x, y: +raw.y };
+    }
+  } catch (_) {}
+  return floatPos;
+}
+
+function saveFloatPos(pos) {
+  floatPos = pos;
+  try {
+    if (pos) localStorage.setItem(FLOAT_POS_KEY, JSON.stringify(pos));
+    else localStorage.removeItem(FLOAT_POS_KEY);
+  } catch (_) {}
+}
+
+function applyFloatPosition(el) {
+  if (!el || el.hidden) return;
+  const pos = loadFloatPos();
+  if (!pos) return;
+  const r = el.getBoundingClientRect();
+  const clamped = clampFloatPosition(
+    pos.x,
+    pos.y,
+    r.width || 240,
+    r.height || 64,
+    window.innerWidth,
+    window.innerHeight
+  );
+  el.style.left = clamped.x + 'px';
+  el.style.top = clamped.y + 'px';
+  el.style.right = 'auto';
+  el.style.bottom = 'auto';
+}
+
+function setupFloatDrag(el) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.target.closest('[data-ft-toggle]')) return;
+    const r = el.getBoundingClientRect();
+    floatDrag = {
+      el,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: r.left,
+      origY: r.top,
+      w: r.width,
+      h: r.height,
+      moved: false,
+    };
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch (_) {}
+  });
+
+  el.addEventListener('pointermove', (e) => {
+    if (!floatDrag || floatDrag.el !== el) return;
+    const dx = e.clientX - floatDrag.startX;
+    const dy = e.clientY - floatDrag.startY;
+    if (!floatDrag.moved && Math.hypot(dx, dy) < 5) return;
+    floatDrag.moved = true;
+    el.classList.add('is-dragging');
+    const clamped = clampFloatPosition(
+      floatDrag.origX + dx,
+      floatDrag.origY + dy,
+      floatDrag.w,
+      floatDrag.h,
+      window.innerWidth,
+      window.innerHeight
+    );
+    el.style.left = clamped.x + 'px';
+    el.style.top = clamped.y + 'px';
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+    floatDrag.last = clamped;
+  });
+
+  const endFloatDrag = () => {
+    if (!floatDrag || floatDrag.el !== el) return;
+    const wasMoved = floatDrag.moved;
+    const finalPos = floatDrag.last;
+    try {
+      el.releasePointerCapture(floatDrag.pointerId);
+    } catch (_) {}
+    el.classList.remove('is-dragging');
+    floatDrag = null;
+    if (wasMoved && finalPos) {
+      floatDragJustEndedAt = Date.now();
+      saveFloatPos(finalPos);
+    }
+  };
+
+  el.addEventListener('pointerup', endFloatDrag);
+  el.addEventListener('pointercancel', endFloatDrag);
+  window.addEventListener('resize', () => applyFloatPosition(el));
+}
 
 function collectFloatItems() {
   const clockOpen = isClockModuleOpen();
@@ -2308,6 +2456,11 @@ export function updateFloatingTimer() {
     el.setAttribute('role', 'status');
     el.setAttribute('aria-live', 'off');
     el.onclick = (e) => {
+      if (Date.now() - floatDragJustEndedAt < 200) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       const tog = e.target.closest('[data-ft-toggle]');
       if (tog) {
         e.stopPropagation();
@@ -2330,6 +2483,7 @@ export function updateFloatingTimer() {
         if (tab) tab.click();
       }
     };
+    setupFloatDrag(el);
     document.body.appendChild(el);
     floatSig = '';
   }
@@ -2341,7 +2495,8 @@ export function updateFloatingTimer() {
     el.innerHTML = items
       .map(
         (i) => `
-      <div class="ft-item ${i.kind === 'timer' ? 'is-timer' : i.isBreak ? 'is-break' : 'is-focus'} ${i.paused ? 'is-paused' : ''}" data-ft-open="${i.kind}" title="Abrir o Relógio">
+      <div class="ft-item ${i.kind === 'timer' ? 'is-timer' : i.isBreak ? 'is-break' : 'is-focus'} ${i.paused ? 'is-paused' : ''}" data-ft-open="${i.kind}" title="Arraste para mover ou clique para abrir o Relógio">
+        <span class="ft-grip" aria-hidden="true">⋮⋮</span>
         <span class="ft-pulse" aria-hidden="true"></span>
         <div class="ft-info">
           <small>${esc(i.label)}${i.paused ? ' · pausado' : ''}</small>
@@ -2351,6 +2506,7 @@ export function updateFloatingTimer() {
       </div>`
       )
       .join('');
+    applyFloatPosition(el);
   }
 
   el.querySelectorAll('[data-ft-digits]').forEach((node) => {

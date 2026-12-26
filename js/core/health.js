@@ -14,7 +14,10 @@ import {
   HABIT_REGRET_LOCK_DAYS,
   HABMIN,
   autoCloseBlankHabitDays,
+  balance,
   canSpendLeisure,
+  earned,
+  getRewardConfig,
   isHabitCompletionLocked,
   isHabitCurrentlyPaused,
   isHabitDayEditable,
@@ -63,6 +66,7 @@ import {
   calcStopwatchLap,
   calcTimerDurationSec,
   calcTimerProgress,
+  clampFloatPosition,
   formatCountdown,
   formatGoalDisplay,
   formatHoursDisplay,
@@ -432,7 +436,7 @@ export function runHealthCheck(options = {}) {
     assert(isHabitCompletionLocked(hLock, t, nowMs, t) === false, 'Hábito confirmado há 1 dia ainda pode ser desmarcado');
     assert(isHabitCompletionLocked(hLock, t - 1, nowMs, t) === true, 'Hábito confirmado há mais de 2 dias deve ficar travado contra arrependimento');
 
-    // Fechamento automático de dias em branco (apenas da data de ativação em diante, respeitando createdAt e pausas)
+    // Fechamento automático ao virar o dia (marca de ontem para trás como vermelho, respeitando createdAt e pausas; 2 dias continuam editáveis)
     const hAuto = {
       id: 'ha1',
       name: 'Leitura',
@@ -441,10 +445,12 @@ export function runHealthCheck(options = {}) {
       pauses: [{ from: keyOf(t - 5), to: keyOf(t - 5) }],
       createdAt: keyOf(t - 6),
     };
-    const closed = autoCloseBlankHabitDays([hAuto], keyOf(t - 5), t, 2);
-    assert(closed.length === 1 && closed[0].key === keyOf(t - 3), `Deve fechar apenas t-3 (t-6 antes do since, t-5 pausado, t-4 feito, t-2 dentro da janela), obtido ${JSON.stringify(closed)}`);
-    assert(hAuto.fails.includes(keyOf(t - 3)), 'Dia fechado automaticamente deve ser gravado em fails');
-    assert(!hAuto.fails.includes(keyOf(t - 2)) && !hAuto.fails.includes(keyOf(t - 5)) && !hAuto.fails.includes(keyOf(t - 6)), 'Não deve alterar dias pausados, anteriores à ativação ou dentro da janela');
+    const closed = autoCloseBlankHabitDays([hAuto], keyOf(t - 5), t);
+    const closedKeys = closed.map((c) => c.key).join(',');
+    const expectedKeys = [keyOf(t - 3), keyOf(t - 2), keyOf(t - 1)].join(',');
+    assert(closedKeys === expectedKeys, `Deve marcar t-3, t-2 e t-1 (ontem) em vermelho; obtido ${closedKeys}`);
+    assert(!hAuto.fails.includes(keyOf(t)) && !hAuto.fails.includes(keyOf(t - 5)) && !hAuto.fails.includes(keyOf(t - 6)), 'Não deve alterar hoje, dias pausados ou dias anteriores à ativação');
+    assert(isHabitDayEditable(t - 1, t) === true && isHabitDayEditable(t - 2, t) === true && isHabitDayEditable(t - 3, t) === false, 'Ontem e anteontem continuam editáveis mesmo marcados em vermelho; 3 dias atrás segue bloqueado');
   });
 
   // 6i. Tanque de Lazer: Bloqueio de dívida máxima configurável e mensagens motivacionais
@@ -531,6 +537,21 @@ export function runHealthCheck(options = {}) {
     assert(lap1.index === 1 && lap1.lapMs === 5400 && lap2.index === 2 && lap2.lapMs === 7500 && lap2.totalMs === 12900, 'Cálculo de voltas (laps) deve separar parcial e acumulado corretamente');
   });
 
+  // 6m. Configurações personalizadas do Tanque de Lazer e Clamp do Timer Flutuante Arrastável
+  test('Tanque de Lazer (conversões configuráveis) & Timer Flutuante Arrastável (clamp)', () => {
+    const customRw = { hours: 2, studyMinPerCredit: 60, habitCredits: 1, leisureMinPerCredit: 15, habitMin: 15, spentMin: 15, maxDebtCredits: 4 };
+    const cfg = getRewardConfig(customRw);
+    assert(cfg.studyMinPerCredit === 60 && cfg.habitCredits === 1 && cfg.leisureMinPerCredit === 15 && cfg.habitLeisureMin === 15, 'Conversões personalizadas do tanque devem ser preservadas');
+    assert(earned(customRw) === 2, '2h com 60 min/crédito deve gerar 2 créditos');
+    assert(balance(customRw) === 2, 'Saldo com 2 cr estudo + 15 min hábito - 15 min gasto (15 min/cr) deve ser 2 créditos');
+    assert(canSpendLeisure(0, 30, 1, 15).allowed === false, '30 min com 15 min/cr (= 2 cr) deve bloquear quando teto de dívida é 1 cr');
+
+    const c1 = clampFloatPosition(-50, 2000, 260, 64, 1280, 720, 8);
+    assert(c1.x === 8 && c1.y === 648, `Clamp fora da tela esperado (8, 648), obtido (${c1.x}, ${c1.y})`);
+    const c2 = clampFloatPosition(300, 200, 260, 64, 1280, 720, 8);
+    assert(c2.x === 300 && c2.y === 200, 'Posição válida dentro da janela deve permanecer exata');
+  });
+
   // 7. Integridade do Estado, DOM e Estabilidade dos Modais (quando no navegador)
   if (checkDOM) {
     test('Integridade do DOM, Identidade "Rabitu" e Estado da Aplicação', () => {
@@ -545,6 +566,10 @@ export function runHealthCheck(options = {}) {
         'bank',
         'clock',
         'settings-btn',
+        'tkstudy',
+        'tkhabcr',
+        'tklzmin',
+        'tkmax',
         'app-toast',
         'dlg',
         'ddlg',

@@ -161,14 +161,40 @@
       <section class="set-card">
         <div class="set-card-head">
           <div>
-            <strong>🏦 Tanque de Lazer — Limite de Dívida</strong>
-            <p id="tkmax-eq">Bloqueia novos gastos de lazer abaixo do limite definido.</p>
+            <strong>🏦 Tanque de Lazer — Conversões e Limite</strong>
+            <p id="tkmax-eq">30 min estudo = 1 cr · 1 hábito = 0,5 cr · 1 cr = 20 min lazer.</p>
           </div>
-          <div class="set-debt-ctrl">
-            <span>−</span>
-            <input id="tkmax" type="number" min="0" max="100" step="0.5" value="5" aria-label="Limite máximo de dívida em créditos">
-            <span>créditos</span>
-          </div>
+        </div>
+        <div class="set-tank-grid">
+          <label class="set-tank-field" for="tkstudy">
+            <span>Estudo para 1 crédito</span>
+            <div class="set-debt-ctrl">
+              <input id="tkstudy" type="number" min="5" max="480" step="5" value="30" aria-label="Minutos de estudo equivalentes a 1 crédito">
+              <span>min</span>
+            </div>
+          </label>
+          <label class="set-tank-field" for="tkhabcr">
+            <span>Créditos por hábito</span>
+            <div class="set-debt-ctrl">
+              <input id="tkhabcr" type="number" min="0" max="20" step="0.25" value="0.5" aria-label="Créditos de lazer ganhos por hábito concluído">
+              <span>cr</span>
+            </div>
+          </label>
+          <label class="set-tank-field" for="tklzmin">
+            <span>1 crédito vale de lazer</span>
+            <div class="set-debt-ctrl">
+              <input id="tklzmin" type="number" min="1" max="240" step="5" value="20" aria-label="Minutos de lazer equivalentes a 1 crédito">
+              <span>min</span>
+            </div>
+          </label>
+          <label class="set-tank-field" for="tkmax">
+            <span>Limite máximo de dívida</span>
+            <div class="set-debt-ctrl">
+              <span>−</span>
+              <input id="tkmax" type="number" min="0" max="100" step="0.5" value="5" aria-label="Limite máximo de dívida em créditos">
+              <span>cr</span>
+            </div>
+          </label>
         </div>
       </section>
 

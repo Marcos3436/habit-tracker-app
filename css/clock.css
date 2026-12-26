@@ -1183,126 +1183,129 @@
 
 
 /* ==========================================================================
-   TEMPO OCULTO — coelhinho Rabitu animado saltitando com cenoura no lugar dos dígitos
+   TEMPO OCULTO — coelhinho Rabitu de perfil lateral, deitado, com orelhas grandes comendo cenoura
    ========================================================================== */
 
 .timer-hidden-anim {
   position: relative;
-  width: 118px;
+  width: 146px;
   height: 108px;
   display: grid;
   place-items: center;
 }
 
 .bunny-svg {
-  width: 112px;
+  width: 144px;
   height: 104px;
   overflow: visible;
 }
 
-.bunny-shadow {
+.bunny-head {
   transform-box: fill-box;
-  transform-origin: center;
-  animation: bunnyShadow 1.15s ease-in-out infinite;
-}
-
-.bunny-body {
-  transform-box: fill-box;
-  transform-origin: 50% 85%;
-  animation: bunnyHop 1.15s cubic-bezier(0.36, 0.07, 0.25, 1) infinite;
+  transform-origin: 20% 60%;
+  animation: bunnyChew 0.9s ease-in-out infinite;
 }
 
 .bunny-ear-l {
   transform-box: fill-box;
-  transform-origin: 65% 95%;
-  animation: bunnyEarL 1.15s ease-in-out infinite;
+  transform-origin: 70% 92%;
+  animation: bunnyEarTwitch 3.4s ease-in-out infinite;
 }
 
 .bunny-ear-r {
   transform-box: fill-box;
-  transform-origin: 35% 95%;
-  animation: bunnyEarR 1.15s ease-in-out infinite;
+  transform-origin: 45% 92%;
+  animation: bunnyEarTwitchR 3.4s ease-in-out infinite;
 }
 
 .bunny-carrot {
   transform-box: fill-box;
-  transform-origin: 30% 60%;
-  animation: bunnyMunch 0.58s ease-in-out infinite;
+  transform-origin: 50% 85%;
+  animation: bunnyMunch 0.9s ease-in-out infinite;
 }
 
-.timer-hidden-anim.is-break .bunny-body {
-  animation-duration: 1.9s;
+.bunny-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bunnyBlink 4.2s ease-in-out infinite;
 }
 
-.timer-hidden-anim.is-break .bunny-shadow {
-  animation-duration: 1.9s;
+.timer-hidden-anim.is-break .bunny-head,
+.timer-hidden-anim.is-break .bunny-carrot {
+  animation-duration: 1.6s;
 }
 
-@keyframes bunnyHop {
+@keyframes bunnyChew {
   0%,
   100% {
-    transform: translateY(4px) scale(1.04, 0.95);
+    transform: rotate(0deg) translateY(0);
   }
-  42% {
-    transform: translateY(-13px) scale(0.96, 1.06);
+  35% {
+    transform: rotate(3.2deg) translateY(1.2px);
   }
-  70% {
-    transform: translateY(2px) scale(1.03, 0.96);
-  }
-}
-
-@keyframes bunnyShadow {
-  0%,
-  100% {
-    transform: scaleX(1.08);
-    opacity: 0.3;
-  }
-  42% {
-    transform: scaleX(0.68);
-    opacity: 0.14;
-  }
-  70% {
-    transform: scaleX(1.02);
-    opacity: 0.28;
-  }
-}
-
-@keyframes bunnyEarL {
-  0%,
-  100% {
-    transform: rotate(-4deg);
-  }
-  42% {
-    transform: rotate(9deg);
-  }
-}
-
-@keyframes bunnyEarR {
-  0%,
-  100% {
-    transform: rotate(4deg);
-  }
-  42% {
-    transform: rotate(-9deg);
+  65% {
+    transform: rotate(-1.2deg) translateY(-0.6px);
   }
 }
 
 @keyframes bunnyMunch {
   0%,
   100% {
-    transform: rotate(-4deg) translateY(0);
+    transform: rotate(0deg) translateY(0);
   }
-  50% {
-    transform: rotate(7deg) translateY(-1.5px);
+  35% {
+    transform: rotate(-4.5deg) translateY(-1.4px);
+  }
+  65% {
+    transform: rotate(2deg) translateY(0.5px);
+  }
+}
+
+@keyframes bunnyEarTwitch {
+  0%,
+  72%,
+  100% {
+    transform: rotate(0deg);
+  }
+  80% {
+    transform: rotate(-6deg);
+  }
+  88% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes bunnyEarTwitchR {
+  0%,
+  72%,
+  100% {
+    transform: rotate(0deg);
+  }
+  82% {
+    transform: rotate(5deg);
+  }
+  90% {
+    transform: rotate(-2deg);
+  }
+}
+
+@keyframes bunnyBlink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bunny-body,
-  .bunny-shadow,
+  .bunny-head,
   .bunny-ear-l,
   .bunny-ear-r,
-  .bunny-carrot {
+  .bunny-carrot,
+  .bunny-eye {
     animation: none;
   }
 }
@@ -1320,6 +1323,18 @@
   flex-direction: column;
   gap: 8px;
   max-width: min(300px, calc(100vw - 36px));
+  touch-action: none;
+  user-select: none;
+}
+
+.float-timer.is-dragging {
+  cursor: grabbing;
+}
+
+.float-timer.is-dragging .ft-item {
+  cursor: grabbing;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34);
+  border-color: var(--brand);
 }
 
 .float-timer[hidden] {
@@ -1329,14 +1344,28 @@
 .ft-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 10px 10px 14px;
+  gap: 9px;
+  padding: 10px 10px 10px 10px;
   border-radius: 14px;
   background: var(--bg);
   border: 1px solid var(--line);
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22);
-  cursor: pointer;
+  cursor: grab;
   animation: ftIn 0.25s ease-out;
+}
+
+.ft-grip {
+  color: var(--mute);
+  font-size: 12px;
+  letter-spacing: -2px;
+  opacity: 0.45;
+  padding: 0 2px;
+  flex-shrink: 0;
+  transition: opacity 0.14s;
+}
+
+.ft-item:hover .ft-grip {
+  opacity: 0.95;
 }
 
 :root[data-theme="dark"] .ft-item {

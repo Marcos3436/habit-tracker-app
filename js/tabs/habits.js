@@ -23,9 +23,9 @@ import {
   autoCloseBlankHabitDays,
   fMin,
   getActivePauseUntil,
+  getRewardConfig,
   HABIT_EDIT_WINDOW_DAYS,
   HABIT_REGRET_LOCK_DAYS,
-  HABMIN,
   isHabitCompletionLocked,
   isHabitCurrentlyPaused,
   isHabitDayEditable,
@@ -144,7 +144,8 @@ export function completeHabitFromFocus(habitId, todayInt = todayN()) {
   h.fails = h.fails.filter((d) => d !== k);
   h.dates.push(k);
   h.confirmedAt[k] = Date.now();
-  addLeisure(HABMIN);
+  const habMin = getRewardConfig().habitLeisureMin;
+  if (habMin > 0) addLeisure(habMin);
   saveHabits();
   if (state.activeTab === 'habits') renderHabits();
   quiet(() => pushDay(h.id, k, 'd'));
@@ -308,8 +309,9 @@ function mark(id, n, to) {
   }
   if (nx === 'f') h.fails.push(k);
 
-  // ✓ soma minutos de lazer; desmarcar ✓ retira os minutos correspondentes
-  const dm = (nx === 'd' ? HABMIN : 0) - (cur === 'd' ? HABMIN : 0);
+  // ✓ soma minutos de lazer configurados por hábito; desmarcar ✓ retira os minutos correspondentes
+  const habMin = getRewardConfig().habitLeisureMin;
+  const dm = (nx === 'd' ? habMin : 0) - (cur === 'd' ? habMin : 0);
   if (dm) addLeisure(dm);
 
   saveHabits();
@@ -334,8 +336,13 @@ function drawDots() {
     '<span></span>'.repeat(dow(ms));
 
   const ICE_SVG =
-    '<svg class="dot-icicles" viewBox="0 0 36 16" aria-hidden="true">' +
-    '<path d="M2 0h32v3.5c-2.2 0-3.2 7.5-4.4 7.5s-2.2-6.5-4-6.5-2.6 10.5-4.2 10.5-2.6-9-4.5-9-2.8 6.5-4.4 6.5-2.4-7.5-4.2-7.5-2.2 4.5-3.6 4.5S3.8 3.5 2 3.5Z" fill="currentColor"/>' +
+    '<svg class="dot-icicles" viewBox="0 0 36 42" aria-hidden="true">' +
+    // Halo de gelo azul claro envolvendo a bolinha e formando 2 estacas arredondadas abaixo
+    '<path d="M18 1C8.6 1 1 8.6 1 18c0 5.6 2.7 10.6 6.9 13.7 1.1 3.3 2.4 8.3 4.3 8.3 1.7 0 2.7-3.4 3.6-5.2.7.1 1.4.2 2.2.2 1 0 2-.1 2.9-.3.9 1.6 1.9 4.3 3.4 4.3 1.8 0 3.1-4.1 4.2-7.1C32.4 28.8 35 23.7 35 18 35 8.6 27.4 1 18 1Z" fill="#7dd3fc"/>' +
+    // Núcleo azul vibrante com reflexo diagonal de gelo
+    '<circle cx="18" cy="18" r="13.2" fill="#0ea5e9"/>' +
+    '<path d="M8.5 26.8A13.2 13.2 0 0 1 26.8 8.5L8.5 26.8Z" fill="#38bdf8" opacity="0.65"/>' +
+    '<path d="M9.5 14.5a9.5 9.5 0 0 1 8.5-5.8" fill="none" stroke="#e0f7ff" stroke-width="2" stroke-linecap="round" opacity="0.85"/>' +
     '</svg>';
 
   for (let i = 0; i < D; i++) {
@@ -675,5 +682,17 @@ export function initHabitsTab() {
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
     if (e.key === 'ArrowLeft') shiftWeek(-1);
     if (e.key === 'ArrowRight') shiftWeek(1);
+  });
+
+  // Verifica virada de dia (meia-noite) enquanto o app permanece aberto para marcar ontem como vermelho se ficou em branco
+  const checkMidnightRollover = () => {
+    const added = runAutoCloseBlankDays(false);
+    if (added.length && state.activeTab === 'habits') {
+      renderHabits();
+    }
+  };
+  setInterval(checkMidnightRollover, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkMidnightRollover();
   });
 }

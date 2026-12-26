@@ -8,10 +8,13 @@ import {
   balance,
   canSpendLeisure,
   CAP,
+  DEFAULT_HABIT_CREDITS,
+  DEFAULT_LEISURE_MIN_PER_CREDIT,
   DEFAULT_MAX_DEBT_CREDITS,
+  DEFAULT_STUDY_MIN_PER_CREDIT,
   fH,
   fMin,
-  MINS,
+  getRewardConfig,
   persistRw,
   pickDebtMotivationMessage,
   saveBank,
@@ -35,10 +38,9 @@ let debtNotifSeed = 0;
 export function drawTank() {
   const b = balance();
   const neg = b < 0;
-  const maxDebt =
-    Number.isFinite(+state.rw.maxDebtCredits) && +state.rw.maxDebtCredits >= 0
-      ? +state.rw.maxDebtCredits
-      : DEFAULT_MAX_DEBT_CREDITS;
+  const cfg = getRewardConfig();
+  const maxDebt = cfg.maxDebtCredits;
+  const minPerCr = cfg.leisureMinPerCredit;
   const atLimit = b <= -maxDebt + 1e-9 && maxDebt >= 0 && b <= 0;
 
   $('lq').style.height = Math.min(100, (Math.abs(b) / CAP) * 100) + '%';
@@ -47,23 +49,32 @@ export function drawTank() {
     maximumFractionDigits: 2,
   });
   $('tkc').classList.toggle('neg', neg);
-  const mn = Math.round(Math.abs(b) * MINS);
+  const mn = Math.round(Math.abs(b) * minPerCr);
   $('tkcw').dataset.tip = neg
     ? `Faltam ${fMin(mn)} para o tanque ficar verde`
     : `Lazer disponível: ${fMin(mn)}`;
-
-  const maxEl = $('tkmax');
-  if (maxEl && document.activeElement !== maxEl) {
-    maxEl.value = String(maxDebt);
+  const tankEl = $('tank');
+  if (tankEl) {
+    tankEl.dataset.tip = `1 crédito = ${fMin(minPerCr)} de lazer · ${fMin(cfg.studyMinPerCredit)} de estudo = 1 cr`;
   }
+
+  const syncVal = (id, val) => {
+    const el = $(id);
+    if (el && document.activeElement !== el) el.value = String(val);
+  };
+  syncVal('tkmax', maxDebt);
+  syncVal('tkstudy', cfg.studyMinPerCredit);
+  syncVal('tkhabcr', cfg.habitCredits);
+  syncVal('tklzmin', minPerCr);
+
   const eqEl = $('tkmax-eq');
   if (eqEl) {
-    const eqMin = Math.round(maxDebt * MINS);
+    const eqMin = Math.round(maxDebt * minPerCr);
     const balTxt = (Math.round(b * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
-    eqEl.textContent =
-      maxDebt === 0
-        ? `Sem saldo negativo permitido · Saldo atual: ${balTxt} cr`
-        : `Permite até −${fMin(eqMin)} de lazer · Saldo atual: ${balTxt} cr`;
+    const habCrTxt = cfg.habitCredits.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+    const habMinTxt = fMin(Math.round(cfg.habitLeisureMin));
+    const limTxt = maxDebt === 0 ? 'sem dívida' : `limite −${fMin(eqMin)}`;
+    eqEl.textContent = `${fMin(cfg.studyMinPerCredit)} estudo = 1 cr · 1 hábito = ${habCrTxt} cr (${habMinTxt}) · 1 cr = ${fMin(minPerCr)} lazer · ${limTxt} (saldo: ${balTxt} cr)`;
   }
   const hintEl = $('tkhint');
   if (hintEl) {
@@ -304,11 +315,9 @@ function consumeLeisure() {
   if (m <= 0) return;
 
   const curBal = balance();
-  const maxDebt =
-    Number.isFinite(+state.rw.maxDebtCredits) && +state.rw.maxDebtCredits >= 0
-      ? +state.rw.maxDebtCredits
-      : DEFAULT_MAX_DEBT_CREDITS;
-  const check = canSpendLeisure(curBal, m, maxDebt);
+  const cfg = getRewardConfig();
+  const maxDebt = cfg.maxDebtCredits;
+  const check = canSpendLeisure(curBal, m, maxDebt, cfg.leisureMinPerCredit);
 
   if (!check.allowed) {
     const note = pickDebtMotivationMessage(curBal, maxDebt, true, debtNotifSeed++);
@@ -406,6 +415,39 @@ export function initBankTab() {
       const val = Number.isFinite(raw) && raw >= 0 ? Math.min(100, Math.round(raw * 10) / 10) : DEFAULT_MAX_DEBT_CREDITS;
       state.rw.maxDebtCredits = val;
       maxEl.value = String(val);
+      saveRw();
+    };
+  }
+
+  const studyEl = $('tkstudy');
+  if (studyEl) {
+    studyEl.onchange = () => {
+      const raw = parseFloat(studyEl.value);
+      const val = Number.isFinite(raw) && raw >= 5 ? Math.min(480, Math.round(raw)) : DEFAULT_STUDY_MIN_PER_CREDIT;
+      state.rw.studyMinPerCredit = val;
+      studyEl.value = String(val);
+      saveRw();
+    };
+  }
+
+  const habCrEl = $('tkhabcr');
+  if (habCrEl) {
+    habCrEl.onchange = () => {
+      const raw = parseFloat(habCrEl.value);
+      const val = Number.isFinite(raw) && raw >= 0 ? Math.min(20, Math.round(raw * 100) / 100) : DEFAULT_HABIT_CREDITS;
+      state.rw.habitCredits = val;
+      habCrEl.value = String(val);
+      saveRw();
+    };
+  }
+
+  const lzMinEl = $('tklzmin');
+  if (lzMinEl) {
+    lzMinEl.onchange = () => {
+      const raw = parseFloat(lzMinEl.value);
+      const val = Number.isFinite(raw) && raw >= 1 ? Math.min(240, Math.round(raw)) : DEFAULT_LEISURE_MIN_PER_CREDIT;
+      state.rw.leisureMinPerCredit = val;
+      lzMinEl.value = String(val);
       saveRw();
     };
   }

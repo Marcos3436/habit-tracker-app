@@ -276,15 +276,19 @@ const FK = 'habit-tracker.focus.v1';
 const HK = 'habit-tracker.hub.v1';
 const MK = 'habit-tracker.meta.v1';
 
-/* Constantes de Recompensa (Tanque de Lazer):
- * 0,5h de estudo = 1 crédito = 20 min de lazer
+/* Constantes Padrão de Recompensa (Tanque de Lazer):
+ * 30 min (0,5h) de estudo = 1 crédito = 20 min de lazer
  * Cada hábito concluído = 0,5 crédito = 10 min de lazer
+ * (Todas configuráveis pelo usuário em Configurações -> Tanque de Lazer)
  */
 const CAP = 500;
 const PER = 0.5;
 const MINS = 20;
 const HABCREDIT = 0.5;
 const HABMIN = MINS * HABCREDIT;
+const DEFAULT_STUDY_MIN_PER_CREDIT = 30;
+const DEFAULT_HABIT_CREDITS = 0.5;
+const DEFAULT_LEISURE_MIN_PER_CREDIT = 20;
 /** Janela máxima (em dias passados) permitida para marcar/desmarcar um hábito. */
 const HABIT_EDIT_WINDOW_DAYS = 2;
 /** Prazo (em dias) após a confirmação de um hábito concluído a partir do qual não pode mais ser desmarcado. */
@@ -348,7 +352,16 @@ loadedBank.forEach((b) => {
   b.half = b.half || [];
 });
 
-let loadedRw = { hours: 0, spentMin: 0, habitMin: 0, maxDebtCredits: DEFAULT_MAX_DEBT_CREDITS, at: 0 };
+let loadedRw = {
+  hours: 0,
+  spentMin: 0,
+  habitMin: 0,
+  maxDebtCredits: DEFAULT_MAX_DEBT_CREDITS,
+  studyMinPerCredit: DEFAULT_STUDY_MIN_PER_CREDIT,
+  habitCredits: DEFAULT_HABIT_CREDITS,
+  leisureMinPerCredit: DEFAULT_LEISURE_MIN_PER_CREDIT,
+  at: 0,
+};
 let rwSaved = false;
 try {
   const j = JSON.parse(localStorage.getItem(RK));
@@ -361,6 +374,21 @@ if (!Number.isFinite(+loadedRw.maxDebtCredits) || +loadedRw.maxDebtCredits < 0) 
   loadedRw.maxDebtCredits = DEFAULT_MAX_DEBT_CREDITS;
 } else {
   loadedRw.maxDebtCredits = Math.min(100, Math.round(+loadedRw.maxDebtCredits * 10) / 10);
+}
+if (!Number.isFinite(+loadedRw.studyMinPerCredit) || +loadedRw.studyMinPerCredit < 1) {
+  loadedRw.studyMinPerCredit = DEFAULT_STUDY_MIN_PER_CREDIT;
+} else {
+  loadedRw.studyMinPerCredit = Math.max(5, Math.min(480, Math.round(+loadedRw.studyMinPerCredit)));
+}
+if (!Number.isFinite(+loadedRw.habitCredits) || +loadedRw.habitCredits < 0) {
+  loadedRw.habitCredits = DEFAULT_HABIT_CREDITS;
+} else {
+  loadedRw.habitCredits = Math.max(0, Math.min(20, Math.round(+loadedRw.habitCredits * 100) / 100));
+}
+if (!Number.isFinite(+loadedRw.leisureMinPerCredit) || +loadedRw.leisureMinPerCredit < 1) {
+  loadedRw.leisureMinPerCredit = DEFAULT_LEISURE_MIN_PER_CREDIT;
+} else {
+  loadedRw.leisureMinPerCredit = Math.max(1, Math.min(240, Math.round(+loadedRw.leisureMinPerCredit)));
 }
 
 // Migração de formato legado (créditos usados -> minutos)
@@ -600,25 +628,24 @@ function isHabitCompletionLocked(
 }
 
 /**
- * Fechamento automático de dias em branco fora da janela de 2 dias passados.
- * Percorre apenas de `sinceKey` (e da data de criação de cada hábito) em diante,
- * marcando como falha (✕) dias que ficaram sem ✓, sem ✕ e sem pausa.
- * Não altera histórico anterior à ativação da regra.
+ * Fechamento automático de dias em branco ao virar o dia (de ontem para trás).
+ * Percorre apenas de `sinceKey` (e da data de criação de cada hábito) até ontem (`todayInt - 1`),
+ * marcando automaticamente como vermelho/falha (✕) dias deixados sem ✓, sem ✕ e sem pausa.
+ * Dias dentro da janela de 2 dias (`ontem` e `anteontem`) continuam editáveis pelo usuário;
+ * após 2 dias passados, a trava de edição impede qualquer alteração.
  * @param {Array<{id: string, dates?: string[], fails?: string[], pauses?: Array<any>, createdAt?: string|null}>} habits
  * @param {string} sinceKey Data 'YYYY-MM-DD' de ativação da regra
  * @param {number} [todayInt=todayN()]
- * @param {number} [maxPastDays=HABIT_EDIT_WINDOW_DAYS]
  * @returns {Array<{habitId: string, key: string}>} Marcações de falha criadas automaticamente
  */
 function autoCloseBlankHabitDays(
   habits,
   sinceKey,
-  todayInt = todayN(),
-  maxPastDays = HABIT_EDIT_WINDOW_DAYS
+  todayInt = todayN()
 ) {
   const list = Array.isArray(habits) ? habits : [];
   const sinceN = parseKey(sinceKey);
-  const cutoff = todayInt - maxPastDays - 1; // último dia que já saiu da janela editável
+  const cutoff = todayInt - 1; // assim que o dia vira, ontem (sem marcação) já fica vermelho
   if (!Number.isFinite(sinceN) || cutoff < sinceN) return [];
 
   const added = [];
@@ -644,19 +671,54 @@ function autoCloseBlankHabitDays(
 }
 
 /**
+ * Retorna a configuração normalizada do Tanque de Lazer (conversões de estudo, hábitos, lazer e dívida).
+ * @param {object} [rw=state.rw]
+ */
+function getRewardConfig(rw = state.rw) {
+  const src = rw && typeof rw === 'object' ? rw : {};
+  const studyMinPerCredit =
+    Number.isFinite(+src.studyMinPerCredit) && +src.studyMinPerCredit >= 5
+      ? Math.min(480, Math.round(+src.studyMinPerCredit))
+      : DEFAULT_STUDY_MIN_PER_CREDIT;
+  const habitCredits =
+    Number.isFinite(+src.habitCredits) && +src.habitCredits >= 0
+      ? Math.min(20, Math.round(+src.habitCredits * 100) / 100)
+      : DEFAULT_HABIT_CREDITS;
+  const leisureMinPerCredit =
+    Number.isFinite(+src.leisureMinPerCredit) && +src.leisureMinPerCredit >= 1
+      ? Math.min(240, Math.round(+src.leisureMinPerCredit))
+      : DEFAULT_LEISURE_MIN_PER_CREDIT;
+  const maxDebtCredits =
+    Number.isFinite(+src.maxDebtCredits) && +src.maxDebtCredits >= 0
+      ? Math.min(100, Math.round(+src.maxDebtCredits * 10) / 10)
+      : DEFAULT_MAX_DEBT_CREDITS;
+  const habitLeisureMin = Math.round(habitCredits * leisureMinPerCredit * 100) / 100;
+  return {
+    studyMinPerCredit,
+    habitCredits,
+    leisureMinPerCredit,
+    maxDebtCredits,
+    habitLeisureMin,
+  };
+}
+
+/**
  * Verifica se o consumo de lazer respeita o teto configurável de dívida no Tanque de Lazer.
  * @param {number} currentBalanceCredits Saldo atual em créditos
  * @param {number} spendMin Minutos de lazer que o usuário quer gastar
  * @param {number} [maxDebtCredits=DEFAULT_MAX_DEBT_CREDITS] Limite máximo de dívida (ex.: 5 => até -5 créditos)
+ * @param {number} [leisureMinPerCredit=MINS] Quantos minutos de lazer equivalem a 1 crédito
  * @returns {{allowed: boolean, afterBalance: number, maxDebt: number, deficitCredits: number}}
  */
 function canSpendLeisure(
   currentBalanceCredits,
   spendMin,
-  maxDebtCredits = DEFAULT_MAX_DEBT_CREDITS
+  maxDebtCredits = DEFAULT_MAX_DEBT_CREDITS,
+  leisureMinPerCredit = MINS
 ) {
   const maxDebt = Math.max(0, Number.isFinite(+maxDebtCredits) ? +maxDebtCredits : DEFAULT_MAX_DEBT_CREDITS);
-  const deltaCredits = Math.max(0, +spendMin || 0) / MINS;
+  const minPerCr = Math.max(1, Number.isFinite(+leisureMinPerCredit) && +leisureMinPerCredit > 0 ? +leisureMinPerCredit : MINS);
+  const deltaCredits = Math.max(0, +spendMin || 0) / minPerCr;
   const afterBalance = currentBalanceCredits - deltaCredits;
   const allowed = afterBalance >= -maxDebt - 1e-9;
   return {
@@ -858,17 +920,24 @@ function stats(h, todayInt = todayN()) {
 }
 
 /**
- * Calcula créditos ganhos pelas horas acumuladas no Banco de Horas.
+ * Calcula créditos ganhos pelas horas acumuladas no Banco de Horas (usando a taxa configurada).
+ * @param {object} [rw=state.rw]
  * @returns {number}
  */
-const earned = () => Math.floor((state.rw.hours + 1e-9) / PER);
+const earned = (rw = state.rw) => {
+  const { studyMinPerCredit } = getRewardConfig(rw);
+  return Math.floor(((rw.hours || 0) * 60 + 1e-6) / studyMinPerCredit);
+};
 
 /**
  * Calcula o saldo líquido em créditos de lazer (pode ser negativo em caso de dívida).
+ * @param {object} [rw=state.rw]
  * @returns {number}
  */
-const balance = () =>
-  (earned() * MINS + (state.rw.habitMin || 0) - state.rw.spentMin) / MINS;
+const balance = (rw = state.rw) => {
+  const { leisureMinPerCredit } = getRewardConfig(rw);
+  return (earned(rw) * leisureMinPerCredit + (rw.habitMin || 0) - (rw.spentMin || 0)) / leisureMinPerCredit;
+};
 
 /**
  * Formata minutos em string legível (ex.: "45 min" ou "1h30").
@@ -1377,10 +1446,9 @@ let debtNotifSeed = 0;
 function drawTank() {
   const b = balance();
   const neg = b < 0;
-  const maxDebt =
-    Number.isFinite(+state.rw.maxDebtCredits) && +state.rw.maxDebtCredits >= 0
-      ? +state.rw.maxDebtCredits
-      : DEFAULT_MAX_DEBT_CREDITS;
+  const cfg = getRewardConfig();
+  const maxDebt = cfg.maxDebtCredits;
+  const minPerCr = cfg.leisureMinPerCredit;
   const atLimit = b <= -maxDebt + 1e-9 && maxDebt >= 0 && b <= 0;
 
   $('lq').style.height = Math.min(100, (Math.abs(b) / CAP) * 100) + '%';
@@ -1389,23 +1457,32 @@ function drawTank() {
     maximumFractionDigits: 2,
   });
   $('tkc').classList.toggle('neg', neg);
-  const mn = Math.round(Math.abs(b) * MINS);
+  const mn = Math.round(Math.abs(b) * minPerCr);
   $('tkcw').dataset.tip = neg
     ? `Faltam ${fMin(mn)} para o tanque ficar verde`
     : `Lazer disponível: ${fMin(mn)}`;
-
-  const maxEl = $('tkmax');
-  if (maxEl && document.activeElement !== maxEl) {
-    maxEl.value = String(maxDebt);
+  const tankEl = $('tank');
+  if (tankEl) {
+    tankEl.dataset.tip = `1 crédito = ${fMin(minPerCr)} de lazer · ${fMin(cfg.studyMinPerCredit)} de estudo = 1 cr`;
   }
+
+  const syncVal = (id, val) => {
+    const el = $(id);
+    if (el && document.activeElement !== el) el.value = String(val);
+  };
+  syncVal('tkmax', maxDebt);
+  syncVal('tkstudy', cfg.studyMinPerCredit);
+  syncVal('tkhabcr', cfg.habitCredits);
+  syncVal('tklzmin', minPerCr);
+
   const eqEl = $('tkmax-eq');
   if (eqEl) {
-    const eqMin = Math.round(maxDebt * MINS);
+    const eqMin = Math.round(maxDebt * minPerCr);
     const balTxt = (Math.round(b * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
-    eqEl.textContent =
-      maxDebt === 0
-        ? `Sem saldo negativo permitido · Saldo atual: ${balTxt} cr`
-        : `Permite até −${fMin(eqMin)} de lazer · Saldo atual: ${balTxt} cr`;
+    const habCrTxt = cfg.habitCredits.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+    const habMinTxt = fMin(Math.round(cfg.habitLeisureMin));
+    const limTxt = maxDebt === 0 ? 'sem dívida' : `limite −${fMin(eqMin)}`;
+    eqEl.textContent = `${fMin(cfg.studyMinPerCredit)} estudo = 1 cr · 1 hábito = ${habCrTxt} cr (${habMinTxt}) · 1 cr = ${fMin(minPerCr)} lazer · ${limTxt} (saldo: ${balTxt} cr)`;
   }
   const hintEl = $('tkhint');
   if (hintEl) {
@@ -1646,11 +1723,9 @@ function consumeLeisure() {
   if (m <= 0) return;
 
   const curBal = balance();
-  const maxDebt =
-    Number.isFinite(+state.rw.maxDebtCredits) && +state.rw.maxDebtCredits >= 0
-      ? +state.rw.maxDebtCredits
-      : DEFAULT_MAX_DEBT_CREDITS;
-  const check = canSpendLeisure(curBal, m, maxDebt);
+  const cfg = getRewardConfig();
+  const maxDebt = cfg.maxDebtCredits;
+  const check = canSpendLeisure(curBal, m, maxDebt, cfg.leisureMinPerCredit);
 
   if (!check.allowed) {
     const note = pickDebtMotivationMessage(curBal, maxDebt, true, debtNotifSeed++);
@@ -1748,6 +1823,39 @@ function initBankTab() {
       const val = Number.isFinite(raw) && raw >= 0 ? Math.min(100, Math.round(raw * 10) / 10) : DEFAULT_MAX_DEBT_CREDITS;
       state.rw.maxDebtCredits = val;
       maxEl.value = String(val);
+      saveRw();
+    };
+  }
+
+  const studyEl = $('tkstudy');
+  if (studyEl) {
+    studyEl.onchange = () => {
+      const raw = parseFloat(studyEl.value);
+      const val = Number.isFinite(raw) && raw >= 5 ? Math.min(480, Math.round(raw)) : DEFAULT_STUDY_MIN_PER_CREDIT;
+      state.rw.studyMinPerCredit = val;
+      studyEl.value = String(val);
+      saveRw();
+    };
+  }
+
+  const habCrEl = $('tkhabcr');
+  if (habCrEl) {
+    habCrEl.onchange = () => {
+      const raw = parseFloat(habCrEl.value);
+      const val = Number.isFinite(raw) && raw >= 0 ? Math.min(20, Math.round(raw * 100) / 100) : DEFAULT_HABIT_CREDITS;
+      state.rw.habitCredits = val;
+      habCrEl.value = String(val);
+      saveRw();
+    };
+  }
+
+  const lzMinEl = $('tklzmin');
+  if (lzMinEl) {
+    lzMinEl.onchange = () => {
+      const raw = parseFloat(lzMinEl.value);
+      const val = Number.isFinite(raw) && raw >= 1 ? Math.min(240, Math.round(raw)) : DEFAULT_LEISURE_MIN_PER_CREDIT;
+      state.rw.leisureMinPerCredit = val;
+      lzMinEl.value = String(val);
       saveRw();
     };
   }
@@ -3902,41 +4010,62 @@ function renderLeftCardContent() {
 
   const hideTime = !!state.focus.hideTime;
   const centerHtml = hideTime
-    ? `<div class="timer-hidden-anim ${isBreak ? 'is-break' : ''}" id="clk-hidden-anim" role="img" aria-label="Coelhinho Rabitu animado (tempo oculto)">
-          <svg class="bunny-svg" viewBox="0 0 120 110" aria-hidden="true">
-            <ellipse class="bunny-shadow" cx="58" cy="98" rx="28" ry="6" fill="rgba(10,78,60,0.22)"/>
+    ? `<div class="timer-hidden-anim ${isBreak ? 'is-break' : ''}" id="clk-hidden-anim" role="img" aria-label="Coelhinho Rabitu deitado comendo cenoura (tempo oculto)">
+          <svg class="bunny-svg" viewBox="0 0 156 112" aria-hidden="true">
+            <!-- Sombra no chão -->
+            <ellipse class="bunny-shadow" cx="76" cy="96" rx="58" ry="7" fill="rgba(10,78,60,0.18)"/>
             <g class="bunny-body">
-              <!-- Orelha esquerda -->
-              <g class="bunny-ear-l">
-                <ellipse cx="47" cy="25" rx="8.5" ry="20" transform="rotate(-12 47 25)" fill="#0a4e3c"/>
-                <ellipse cx="47" cy="26" rx="4.5" ry="13.5" transform="rotate(-12 47 26)" fill="#aaf0cf"/>
-              </g>
-              <!-- Orelha direita -->
+              <!-- Rabinho fofo à esquerda -->
+              <circle cx="20" cy="79" r="9.5" fill="#aaf0cf"/>
+              <!-- Patinha traseira deitada no chão -->
+              <path d="M27 89 C32 82 48 82 54 88 C57 91 53 95 45 95 L29 95 C25 95 24 91 27 89Z" fill="#0a4e3c"/>
+              <!-- Corpo agachado/deitado em perfil lateral -->
+              <path d="M23 82 C20 62 34 45 56 46 C72 47 83 56 85 71 C86 84 76 92 60 92 L35 92 C27 92 24 88 23 82Z" fill="#0a4e3c"/>
+              <!-- Barriguinha suave em menta -->
+              <path d="M34 89 C35 76 47 68 62 72 C70 74 75 81 74 89 Z" fill="#aaf0cf" opacity="0.55"/>
+              <!-- Orelha de trás (grande e alta, levemente inclinada) -->
               <g class="bunny-ear-r">
-                <ellipse cx="66" cy="24" rx="8.5" ry="20" transform="rotate(14 66 24)" fill="#13b67f"/>
-                <ellipse cx="66" cy="25" rx="4.5" ry="13.5" transform="rotate(14 66 25)" fill="#aaf0cf"/>
+                <path d="M72 44 C66 26 64 11 72 6 C79 3 84 17 84 37 C84 43 80 47 76 47 Z" fill="#13b67f"/>
+                <path d="M74 41 C70 27 70 15 74 12 C78 10 81 20 80 35 Z" fill="#aaf0cf" opacity="0.72"/>
               </g>
-              <!-- Rabinho fofo -->
-              <circle cx="33" cy="75" r="8" fill="#aaf0cf"/>
-              <!-- Corpo -->
-              <ellipse cx="55" cy="72" rx="21" ry="18" fill="#0a4e3c"/>
-              <ellipse cx="58" cy="74" rx="12" ry="12" fill="#13b67f" opacity="0.45"/>
-              <!-- Cabeça -->
-              <circle cx="60" cy="49" r="18" fill="#0a4e3c"/>
-              <!-- Olho brilhante -->
-              <circle cx="67" cy="46" r="3.1" fill="#ffffff"/>
-              <circle cx="68" cy="45.2" r="1.1" fill="#081310"/>
-              <!-- Bochecha e focinho -->
-              <ellipse cx="64" cy="53" rx="3.4" ry="2.2" fill="#aaf0cf" opacity="0.8"/>
-              <path d="M74 50.5c1.5 0 2.5 1 2 2.2-.5 1-2.5 1.2-3.5.3-.7-.7-.3-2.5 1.5-2.5Z" fill="#aaf0cf"/>
-              <!-- Patinhas -->
-              <ellipse cx="46" cy="87" rx="8" ry="5" fill="#13b67f"/>
-              <ellipse cx="64" cy="87" rx="8" ry="5" fill="#13b67f"/>
-              <!-- Cenoura mastigando -->
+              <!-- Orelha da frente (grande e alta) -->
+              <g class="bunny-ear-l">
+                <path d="M62 46 C52 28 47 10 56 5 C64 2 72 17 75 38 C76 44 71 49 66 49 Z" fill="#0a4e3c"/>
+                <path d="M63 42 C56 28 54 14 58 11 C63 9 68 20 70 36 Z" fill="#aaf0cf"/>
+              </g>
+              <!-- Cabeça lateral (faz leve movimento ao mastigar) -->
+              <g class="bunny-head">
+                <path d="M65 44 C76 38 94 42 101 55 C106 64 103 73 94 76 C84 79 71 75 65 66 C60 58 60 48 65 44Z" fill="#0a4e3c"/>
+                <!-- Destaque suave no rosto -->
+                <path d="M75 47 C84 44 95 49 98 58 C100 65 96 71 89 72 C82 73 75 68 74 61 C73 55 72 50 75 47Z" fill="#129972" opacity="0.38"/>
+                <!-- Olho expressivo com brilho e piscadinha -->
+                <g class="bunny-eye">
+                  <circle cx="84" cy="54" r="4.6" fill="#06140f"/>
+                  <circle cx="85.6" cy="52.4" r="1.7" fill="#ffffff"/>
+                  <circle cx="82.4" cy="55.6" r="0.8" fill="#aaf0cf"/>
+                </g>
+                <!-- Focinho / narizinho e bochecha -->
+                <ellipse cx="99.5" cy="61.5" rx="2.7" ry="2" fill="#aaf0cf"/>
+                <ellipse cx="90" cy="64" rx="4.2" ry="2.4" fill="#aaf0cf" opacity="0.55"/>
+                <!-- Bigodinhos finos -->
+                <g stroke="#aaf0cf" stroke-width="1.15" stroke-linecap="round" opacity="0.85">
+                  <line x1="97" y1="65" x2="112" y2="62"/>
+                  <line x1="97" y1="67" x2="113" y2="68"/>
+                  <line x1="95" y1="69" x2="109" y2="73"/>
+                </g>
+              </g>
+              <!-- Cenoura gordinha na vertical sendo mordiscada -->
               <g class="bunny-carrot">
-                <path d="M75 56 L96 47 L92 61 Z" fill="#f97316"/>
-                <path d="M81 54 L83 58 M87 51.5 L89 55.5" stroke="#c2410c" stroke-width="1.4" stroke-linecap="round"/>
-                <path d="M95 51 C99 46 103 47 101 51 M95 53 C100 52 103 55 99 56" stroke="#13b67f" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+                <path d="M87 69 C92 67 99 70 100 76 L94 94 C92 98 85 98 82 94 L79 79 C78 74 82 70 87 69Z" fill="#f97316"/>
+                <path d="M84 78 L92 79 M83 84 L91 85 M84 90 L89 90.5" stroke="#c2410c" stroke-width="1.5" stroke-linecap="round" opacity="0.75"/>
+                <ellipse cx="87" cy="76" rx="2.1" ry="5.2" transform="rotate(14 87 76)" fill="#fdba74" opacity="0.55"/>
+              </g>
+              <!-- Patinha dianteira segurando a cenoura -->
+              <path d="M70 76 C76 74 83 76 85 81 C86 85 81 88 74 86 L67 84 C64 82 65 77 70 76Z" fill="#13b67f"/>
+              <!-- Folhinha verde fresca ao lado no chão (referência à foto) -->
+              <g class="bunny-leaf">
+                <path d="M114 93 C112 85 120 79 127 83 C131 79 139 83 137 90 C140 94 134 97 126 96 C119 97 114 96 114 93Z" fill="#13b67f"/>
+                <path d="M118 92 C123 89 128 88 134 89" stroke="#aaf0cf" stroke-width="1.4" stroke-linecap="round" fill="none" opacity="0.8"/>
               </g>
             </g>
           </svg>
@@ -4623,10 +4752,137 @@ function bindClockViewEvents() {
 }
 
 /* ==========================================================================
-   5. TIMER FLUTUANTE (visível em qualquer aba enquanto sessão/temporizador estiver ativo)
+   5. TIMER FLUTUANTE ARRASTÁVEL (visível em qualquer aba enquanto ativo)
    ========================================================================== */
 
+const FLOAT_POS_KEY = 'habit-tracker.float-pos.v1';
+
+/**
+ * Mantém a posição (x, y) do timer flutuante sempre dentro da área visível da janela.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} elW
+ * @param {number} elH
+ * @param {number} winW
+ * @param {number} winH
+ * @param {number} [margin=8]
+ * @returns {{x: number, y: number}}
+ */
+function clampFloatPosition(x, y, elW, elH, winW, winH, margin = 8) {
+  const m = Math.max(0, +margin || 0);
+  const maxX = Math.max(m, winW - Math.max(0, elW) - m);
+  const maxY = Math.max(m, winH - Math.max(0, elH) - m);
+  return {
+    x: Math.round(Math.max(m, Math.min(maxX, +x || 0))),
+    y: Math.round(Math.max(m, Math.min(maxY, +y || 0))),
+  };
+}
+
 let floatSig = '';
+let floatPos = null;
+let floatDrag = null;
+let floatDragJustEndedAt = 0;
+
+function loadFloatPos() {
+  if (floatPos) return floatPos;
+  try {
+    const raw = JSON.parse(localStorage.getItem(FLOAT_POS_KEY));
+    if (raw && Number.isFinite(+raw.x) && Number.isFinite(+raw.y)) {
+      floatPos = { x: +raw.x, y: +raw.y };
+    }
+  } catch (_) {}
+  return floatPos;
+}
+
+function saveFloatPos(pos) {
+  floatPos = pos;
+  try {
+    if (pos) localStorage.setItem(FLOAT_POS_KEY, JSON.stringify(pos));
+    else localStorage.removeItem(FLOAT_POS_KEY);
+  } catch (_) {}
+}
+
+function applyFloatPosition(el) {
+  if (!el || el.hidden) return;
+  const pos = loadFloatPos();
+  if (!pos) return;
+  const r = el.getBoundingClientRect();
+  const clamped = clampFloatPosition(
+    pos.x,
+    pos.y,
+    r.width || 240,
+    r.height || 64,
+    window.innerWidth,
+    window.innerHeight
+  );
+  el.style.left = clamped.x + 'px';
+  el.style.top = clamped.y + 'px';
+  el.style.right = 'auto';
+  el.style.bottom = 'auto';
+}
+
+function setupFloatDrag(el) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.target.closest('[data-ft-toggle]')) return;
+    const r = el.getBoundingClientRect();
+    floatDrag = {
+      el,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: r.left,
+      origY: r.top,
+      w: r.width,
+      h: r.height,
+      moved: false,
+    };
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch (_) {}
+  });
+
+  el.addEventListener('pointermove', (e) => {
+    if (!floatDrag || floatDrag.el !== el) return;
+    const dx = e.clientX - floatDrag.startX;
+    const dy = e.clientY - floatDrag.startY;
+    if (!floatDrag.moved && Math.hypot(dx, dy) < 5) return;
+    floatDrag.moved = true;
+    el.classList.add('is-dragging');
+    const clamped = clampFloatPosition(
+      floatDrag.origX + dx,
+      floatDrag.origY + dy,
+      floatDrag.w,
+      floatDrag.h,
+      window.innerWidth,
+      window.innerHeight
+    );
+    el.style.left = clamped.x + 'px';
+    el.style.top = clamped.y + 'px';
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+    floatDrag.last = clamped;
+  });
+
+  const endFloatDrag = () => {
+    if (!floatDrag || floatDrag.el !== el) return;
+    const wasMoved = floatDrag.moved;
+    const finalPos = floatDrag.last;
+    try {
+      el.releasePointerCapture(floatDrag.pointerId);
+    } catch (_) {}
+    el.classList.remove('is-dragging');
+    floatDrag = null;
+    if (wasMoved && finalPos) {
+      floatDragJustEndedAt = Date.now();
+      saveFloatPos(finalPos);
+    }
+  };
+
+  el.addEventListener('pointerup', endFloatDrag);
+  el.addEventListener('pointercancel', endFloatDrag);
+  window.addEventListener('resize', () => applyFloatPosition(el));
+}
 
 function collectFloatItems() {
   const clockOpen = isClockModuleOpen();
@@ -4701,6 +4957,11 @@ function updateFloatingTimer() {
     el.setAttribute('role', 'status');
     el.setAttribute('aria-live', 'off');
     el.onclick = (e) => {
+      if (Date.now() - floatDragJustEndedAt < 200) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       const tog = e.target.closest('[data-ft-toggle]');
       if (tog) {
         e.stopPropagation();
@@ -4723,6 +4984,7 @@ function updateFloatingTimer() {
         if (tab) tab.click();
       }
     };
+    setupFloatDrag(el);
     document.body.appendChild(el);
     floatSig = '';
   }
@@ -4734,7 +4996,8 @@ function updateFloatingTimer() {
     el.innerHTML = items
       .map(
         (i) => `
-      <div class="ft-item ${i.kind === 'timer' ? 'is-timer' : i.isBreak ? 'is-break' : 'is-focus'} ${i.paused ? 'is-paused' : ''}" data-ft-open="${i.kind}" title="Abrir o Relógio">
+      <div class="ft-item ${i.kind === 'timer' ? 'is-timer' : i.isBreak ? 'is-break' : 'is-focus'} ${i.paused ? 'is-paused' : ''}" data-ft-open="${i.kind}" title="Arraste para mover ou clique para abrir o Relógio">
+        <span class="ft-grip" aria-hidden="true">⋮⋮</span>
         <span class="ft-pulse" aria-hidden="true"></span>
         <div class="ft-info">
           <small>${esc(i.label)}${i.paused ? ' · pausado' : ''}</small>
@@ -4744,6 +5007,7 @@ function updateFloatingTimer() {
       </div>`
       )
       .join('');
+    applyFloatPosition(el);
   }
 
   el.querySelectorAll('[data-ft-digits]').forEach((node) => {
@@ -4939,7 +5203,8 @@ function completeHabitFromFocus(habitId, todayInt = todayN()) {
   h.fails = h.fails.filter((d) => d !== k);
   h.dates.push(k);
   h.confirmedAt[k] = Date.now();
-  addLeisure(HABMIN);
+  const habMin = getRewardConfig().habitLeisureMin;
+  if (habMin > 0) addLeisure(habMin);
   saveHabits();
   if (state.activeTab === 'habits') renderHabits();
   quiet(() => pushDay(h.id, k, 'd'));
@@ -5103,8 +5368,9 @@ function mark(id, n, to) {
   }
   if (nx === 'f') h.fails.push(k);
 
-  // ✓ soma minutos de lazer; desmarcar ✓ retira os minutos correspondentes
-  const dm = (nx === 'd' ? HABMIN : 0) - (cur === 'd' ? HABMIN : 0);
+  // ✓ soma minutos de lazer configurados por hábito; desmarcar ✓ retira os minutos correspondentes
+  const habMin = getRewardConfig().habitLeisureMin;
+  const dm = (nx === 'd' ? habMin : 0) - (cur === 'd' ? habMin : 0);
   if (dm) addLeisure(dm);
 
   saveHabits();
@@ -5129,8 +5395,13 @@ function drawDots() {
     '<span></span>'.repeat(dow(ms));
 
   const ICE_SVG =
-    '<svg class="dot-icicles" viewBox="0 0 36 16" aria-hidden="true">' +
-    '<path d="M2 0h32v3.5c-2.2 0-3.2 7.5-4.4 7.5s-2.2-6.5-4-6.5-2.6 10.5-4.2 10.5-2.6-9-4.5-9-2.8 6.5-4.4 6.5-2.4-7.5-4.2-7.5-2.2 4.5-3.6 4.5S3.8 3.5 2 3.5Z" fill="currentColor"/>' +
+    '<svg class="dot-icicles" viewBox="0 0 36 42" aria-hidden="true">' +
+    // Halo de gelo azul claro envolvendo a bolinha e formando 2 estacas arredondadas abaixo
+    '<path d="M18 1C8.6 1 1 8.6 1 18c0 5.6 2.7 10.6 6.9 13.7 1.1 3.3 2.4 8.3 4.3 8.3 1.7 0 2.7-3.4 3.6-5.2.7.1 1.4.2 2.2.2 1 0 2-.1 2.9-.3.9 1.6 1.9 4.3 3.4 4.3 1.8 0 3.1-4.1 4.2-7.1C32.4 28.8 35 23.7 35 18 35 8.6 27.4 1 18 1Z" fill="#7dd3fc"/>' +
+    // Núcleo azul vibrante com reflexo diagonal de gelo
+    '<circle cx="18" cy="18" r="13.2" fill="#0ea5e9"/>' +
+    '<path d="M8.5 26.8A13.2 13.2 0 0 1 26.8 8.5L8.5 26.8Z" fill="#38bdf8" opacity="0.65"/>' +
+    '<path d="M9.5 14.5a9.5 9.5 0 0 1 8.5-5.8" fill="none" stroke="#e0f7ff" stroke-width="2" stroke-linecap="round" opacity="0.85"/>' +
     '</svg>';
 
   for (let i = 0; i < D; i++) {
@@ -5470,6 +5741,18 @@ function initHabitsTab() {
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
     if (e.key === 'ArrowLeft') shiftWeek(-1);
     if (e.key === 'ArrowRight') shiftWeek(1);
+  });
+
+  // Verifica virada de dia (meia-noite) enquanto o app permanece aberto para marcar ontem como vermelho se ficou em branco
+  const checkMidnightRollover = () => {
+    const added = runAutoCloseBlankDays(false);
+    if (added.length && state.activeTab === 'habits') {
+      renderHabits();
+    }
+  };
+  setInterval(checkMidnightRollover, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkMidnightRollover();
   });
 }
 
@@ -7637,7 +7920,7 @@ function runHealthCheck(options = {}) {
     assert(isHabitCompletionLocked(hLock, t, nowMs, t) === false, 'Hábito confirmado há 1 dia ainda pode ser desmarcado');
     assert(isHabitCompletionLocked(hLock, t - 1, nowMs, t) === true, 'Hábito confirmado há mais de 2 dias deve ficar travado contra arrependimento');
 
-    // Fechamento automático de dias em branco (apenas da data de ativação em diante, respeitando createdAt e pausas)
+    // Fechamento automático ao virar o dia (marca de ontem para trás como vermelho, respeitando createdAt e pausas; 2 dias continuam editáveis)
     const hAuto = {
       id: 'ha1',
       name: 'Leitura',
@@ -7646,10 +7929,12 @@ function runHealthCheck(options = {}) {
       pauses: [{ from: keyOf(t - 5), to: keyOf(t - 5) }],
       createdAt: keyOf(t - 6),
     };
-    const closed = autoCloseBlankHabitDays([hAuto], keyOf(t - 5), t, 2);
-    assert(closed.length === 1 && closed[0].key === keyOf(t - 3), `Deve fechar apenas t-3 (t-6 antes do since, t-5 pausado, t-4 feito, t-2 dentro da janela), obtido ${JSON.stringify(closed)}`);
-    assert(hAuto.fails.includes(keyOf(t - 3)), 'Dia fechado automaticamente deve ser gravado em fails');
-    assert(!hAuto.fails.includes(keyOf(t - 2)) && !hAuto.fails.includes(keyOf(t - 5)) && !hAuto.fails.includes(keyOf(t - 6)), 'Não deve alterar dias pausados, anteriores à ativação ou dentro da janela');
+    const closed = autoCloseBlankHabitDays([hAuto], keyOf(t - 5), t);
+    const closedKeys = closed.map((c) => c.key).join(',');
+    const expectedKeys = [keyOf(t - 3), keyOf(t - 2), keyOf(t - 1)].join(',');
+    assert(closedKeys === expectedKeys, `Deve marcar t-3, t-2 e t-1 (ontem) em vermelho; obtido ${closedKeys}`);
+    assert(!hAuto.fails.includes(keyOf(t)) && !hAuto.fails.includes(keyOf(t - 5)) && !hAuto.fails.includes(keyOf(t - 6)), 'Não deve alterar hoje, dias pausados ou dias anteriores à ativação');
+    assert(isHabitDayEditable(t - 1, t) === true && isHabitDayEditable(t - 2, t) === true && isHabitDayEditable(t - 3, t) === false, 'Ontem e anteontem continuam editáveis mesmo marcados em vermelho; 3 dias atrás segue bloqueado');
   });
 
   // 6i. Tanque de Lazer: Bloqueio de dívida máxima configurável e mensagens motivacionais
@@ -7736,6 +8021,21 @@ function runHealthCheck(options = {}) {
     assert(lap1.index === 1 && lap1.lapMs === 5400 && lap2.index === 2 && lap2.lapMs === 7500 && lap2.totalMs === 12900, 'Cálculo de voltas (laps) deve separar parcial e acumulado corretamente');
   });
 
+  // 6m. Configurações personalizadas do Tanque de Lazer e Clamp do Timer Flutuante Arrastável
+  test('Tanque de Lazer (conversões configuráveis) & Timer Flutuante Arrastável (clamp)', () => {
+    const customRw = { hours: 2, studyMinPerCredit: 60, habitCredits: 1, leisureMinPerCredit: 15, habitMin: 15, spentMin: 15, maxDebtCredits: 4 };
+    const cfg = getRewardConfig(customRw);
+    assert(cfg.studyMinPerCredit === 60 && cfg.habitCredits === 1 && cfg.leisureMinPerCredit === 15 && cfg.habitLeisureMin === 15, 'Conversões personalizadas do tanque devem ser preservadas');
+    assert(earned(customRw) === 2, '2h com 60 min/crédito deve gerar 2 créditos');
+    assert(balance(customRw) === 2, 'Saldo com 2 cr estudo + 15 min hábito - 15 min gasto (15 min/cr) deve ser 2 créditos');
+    assert(canSpendLeisure(0, 30, 1, 15).allowed === false, '30 min com 15 min/cr (= 2 cr) deve bloquear quando teto de dívida é 1 cr');
+
+    const c1 = clampFloatPosition(-50, 2000, 260, 64, 1280, 720, 8);
+    assert(c1.x === 8 && c1.y === 648, `Clamp fora da tela esperado (8, 648), obtido (${c1.x}, ${c1.y})`);
+    const c2 = clampFloatPosition(300, 200, 260, 64, 1280, 720, 8);
+    assert(c2.x === 300 && c2.y === 200, 'Posição válida dentro da janela deve permanecer exata');
+  });
+
   // 7. Integridade do Estado, DOM e Estabilidade dos Modais (quando no navegador)
   if (checkDOM) {
     test('Integridade do DOM, Identidade "Rabitu" e Estado da Aplicação', () => {
@@ -7750,6 +8050,10 @@ function runHealthCheck(options = {}) {
         'bank',
         'clock',
         'settings-btn',
+        'tkstudy',
+        'tkhabcr',
+        'tklzmin',
+        'tkmax',
         'app-toast',
         'dlg',
         'ddlg',
